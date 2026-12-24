@@ -8,7 +8,9 @@ QLabel { background: transparent; }
 QLabel:disabled { color: @dim@; }
 
 /* ---------- buttons: pill shaped ---------- */
-QPushButton { background-color: @tonal@; color: @ontonal@; border: none; border-radius: 16px; padding: 7px 18px; min-height: 18px; font-weight: 600; }
+QPushButton { background-color: @tonal@; color: @ontonal@; border: none; border-radius: 14px; padding: 5px 10px; min-height: 18px; font-weight: 600; }
+QPushButton[text=""] { padding: 3px; border-radius: 10px; background-color: @surf2@; min-width: 18px; }
+QPushButton[text=""]:hover { background-color: @tonal@; }
 QPushButton:hover { background-color: @tonal_hover@; }
 QPushButton:pressed { background-color: @tonal_press@; }
 QPushButton:default { background-color: @accent@; color: @onaccent@; }
@@ -21,7 +23,7 @@ QToolButton { background: transparent; border: none; border-radius: 10px; paddin
 QToolButton:hover { background-color: @surf2@; }
 QToolButton:pressed, QToolButton:checked { background-color: @tonal@; color: @ontonal@; }
 QToolButton::menu-indicator { image: none; }
-QDialogButtonBox QPushButton { min-width: 80px; }
+QDialogButtonBox QPushButton { min-width: 80px; padding: 7px 18px; }
 
 /* ---------- text fields ---------- */
 QLineEdit, QSpinBox, QDoubleSpinBox, QDateEdit, QTimeEdit, QDateTimeEdit, QKeySequenceEdit {
