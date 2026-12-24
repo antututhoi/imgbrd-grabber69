@@ -1,9 +1,7 @@
 name: Tag databases
 
 on:
-  schedule:
-    - cron: '0 3 * * 3' # 3 am every Wednesday
-  workflow_dispatch: 
+  workflow_dispatch:   # 69: off in this fork
 
 jobs:
   tag_databases:

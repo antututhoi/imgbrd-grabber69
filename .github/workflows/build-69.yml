@@ -1,0 +1,227 @@
+name: Build 69-Grabber (Windows x64)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [mod69, shot69]
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+
+env:
+  QT_VERSION: 6.11.1
+  QT_MODULES: qtmultimedia qtimageformats qtnetworkauth qtshadertools
+  QT_MODULES_WEBENGINE: qtwebchannel qtpositioning qtwebengine qtwebview qtserialport
+  IS_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') }}
+  IS_NIGHTLY: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+  CMAKE_BUILD_PARALLEL_LEVEL: 2
+  QSCINTILLA_VERSION: 2.14.1
+  QSCINTILLA_DIR: QScintilla_src-2.14.1
+  ANDROID_NDK_VERSION: 27.2.12479018
+
+jobs:
+  windows:
+    name: Windows
+    runs-on: windows-2022
+
+    env:
+      GRABBER_VERSION: 7.14.0-69
+      GRABBER_IS_NIGHTLY: 0
+      MYSQL_DRIVER_URL: https://github.com/thecodemonkey86/qt_mysql_driver/releases/download/qmysql_6.11.1/qsqlmysql.dll_Qt_SQL_driver_6.11.1_MSVC2022_64-bit.zip
+      OPENSSL_ROOT_DIR: ${{ github.workspace }}\vendor\OpenSSL
+      MYSQL_DRIVER_DIR: ${{ github.workspace }}\vendor\MySQL_driver
+      VCINSTALLDIR: C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC
+
+    steps:
+      - name: Set environment
+        shell: bash
+        run: echo "BUILD_TYPE=Release" >> $GITHUB_ENV
+
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          cache: true
+          version: ${{ env.QT_VERSION }}
+          modules: ${{ env.QT_MODULES }}
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@8c3695d
+
+      - name: Vendor cache
+        uses: actions/cache@v6
+        id: vendor-cache
+        with:
+          path: vendor
+          key: ${{ runner.os }}-vendor-${{ hashFiles('.github/workflows/build.yml') }}
+
+      - name: Create vendor dirs
+        if: steps.vendor-cache.outputs.cache-hit != 'true'
+        shell: cmd
+        run: mkdir vendor
+
+      - name: Build QScintilla
+        if: steps.vendor-cache.outputs.cache-hit != 'true'
+        working-directory: vendor
+        shell: cmd
+        run: |
+          curl -Lo "QScintilla.zip" "https://www.riverbankcomputing.com/static/Downloads/QScintilla/%QSCINTILLA_VERSION%/QScintilla_src-%QSCINTILLA_VERSION%.zip"
+          7z x "QScintilla.zip" -y
+          rm "QScintilla.zip"
+          cd "%QSCINTILLA_DIR%\src"
+          call "%VCINSTALLDIR%\Auxiliary\Build\vcvarsall.bat" x64
+          qmake qscintilla.pro
+          nmake
+
+      - name: Install QScintilla
+        working-directory: vendor
+        shell: cmd
+        run: |
+          cd "%QSCINTILLA_DIR%\src"
+          call "%VCINSTALLDIR%\Auxiliary\Build\vcvarsall.bat" x64
+          nmake install
+
+      - name: Install OpenSSL
+        if: steps.vendor-cache.outputs.cache-hit != 'true'
+        working-directory: vendor
+        shell: cmd
+        run: |
+          curl -Lo OpenSSL.exe "https://github.com/Bionus/imgbrd-grabber/releases/download/sources-master/Win64OpenSSL-3_1_4.exe" --fail
+          OpenSSL.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /DIR="%OPENSSL_ROOT_DIR%"
+          rm OpenSSL.exe
+
+      - name: Download MySQL driver
+        if: steps.vendor-cache.outputs.cache-hit != 'true'
+        working-directory: vendor
+        shell: cmd
+        run: |
+          curl -Lo "mysql_driver.zip" "%MYSQL_DRIVER_URL%"
+          7z x "mysql_driver.zip" -y -o"%MYSQL_DRIVER_DIR%"
+          rm "mysql_driver.zip"
+
+      - name: Build
+        shell: cmd
+        run: |
+          mkdir build
+          cd build
+          cmake ..\src -G "Visual Studio 17 2022" -A "x64" ^
+            -DCMAKE_BUILD_TYPE=%BUILD_TYPE% ^
+            -DCMAKE_SYSTEM_VERSION=10.0.18362.0 ^
+            -DNIGHTLY=%GRABBER_IS_NIGHTLY% ^
+            -DCOMMIT="%GITHUB_SHA%" ^
+            -DVERSION="%GRABBER_VERSION%" ^
+            -DVERSION_PLATFORM="x64"
+          cmake --build . --config %BUILD_TYPE% --target sites
+          cmake --build . --config %BUILD_TYPE%
+
+      - name: Generate installer
+        shell: cmd
+        run: |
+          copy /Y "%MYSQL_DRIVER_DIR%\sqldrivers\*.dll" "%QT_ROOT_DIR%\plugins\sqldrivers"
+          iscc /Q ^
+            /DMyAppVersion="%GRABBER_VERSION%" ^
+            /DPlatformName="x64" ^
+            /DQtDir="%QT_ROOT_DIR%\bin" ^
+            /DOpenSSLDir="%OPENSSL_ROOT_DIR%" ^
+            /DMySQLDir="%MYSQL_DRIVER_DIR%" ^
+            scripts\windows-setup\setup.iss
+          mv scripts/windows-setup/Grabber_*.exe "Grabber_x64.exe
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: 69-Grabber-setup-x64
+          path: Grabber_x64.exe
+          if-no-files-found: error
+
+      - name: Generate package
+        shell: cmd
+        run: scripts\package-windows.bat && mv Grabber.zip Grabber_x64.zip
+
+      - name: Upload package
+        uses: actions/upload-artifact@v7
+        with:
+          name: 69-Grabber-x64-portable
+          path: Grabber_x64.zip
+          if-no-files-found: error
+
+      - name: Screenshots (only on the shot69 branch)
+        if: github.ref == 'refs/heads/shot69'
+        shell: pwsh
+        env:
+        run: |
+          try { Set-DisplayResolution -Width 1600 -Height 1000 -Force -ErrorAction Stop } catch { Write-Output "resolution: $_" }
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          Add-Type -TypeDefinition @"
+          using System; using System.Runtime.InteropServices; using System.Text;
+          public class W {
+            public delegate bool EnumProc(IntPtr h, IntPtr l);
+            [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr l);
+            [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+            [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+            [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
+            [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
+            [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+            [DllImport("user32.dll")] public static extern void mouse_event(int f, int x, int y, int d, int e);
+            [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int hh, bool r);
+            public struct RECT { public int L, T, R, B; }
+            public struct POINT { public int X, Y; }
+            public static IntPtr Find(string part) {
+              IntPtr found = IntPtr.Zero;
+              EnumWindows((h, l) => { var sb = new StringBuilder(512); GetWindowText(h, sb, 512);
+                if (IsWindowVisible(h) && sb.ToString().Contains(part)) { found = h; return false; } return true; }, IntPtr.Zero);
+              return found;
+            }
+            public static string Titles() {
+              var all = new StringBuilder();
+              EnumWindows((h, l) => { var sb = new StringBuilder(512); GetWindowText(h, sb, 512);
+                if (IsWindowVisible(h) && sb.Length > 0) all.Append(sb.ToString()).Append(" | "); return true; }, IntPtr.Zero);
+              return all.ToString();
+            }
+          }
+          "@
+          function Shot($name, $h) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $x = 0; $y = 0; $w = $b.Width; $hh = $b.Height
+            if ($h -and $h -ne [IntPtr]::Zero) { $r = New-Object W+RECT; [void][W]::GetWindowRect($h, [ref]$r); $x = [Math]::Max(0,$r.L); $y = [Math]::Max(0,$r.T); $w = [Math]::Min($b.Width,$r.R) - $x; $hh = [Math]::Min($b.Height,$r.B) - $y }
+            $bmp = New-Object System.Drawing.Bitmap $w, $hh
+            $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($x, $y, 0, 0, $bmp.Size)
+            $ms = New-Object IO.MemoryStream; $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
+            $s = [Convert]::ToBase64String($ms.ToArray())
+            Write-Output "SHOT-BEGIN $name"
+            for ($i = 0; $i -lt $s.Length; $i += 8000) { Write-Output ("SHOT " + $s.Substring($i, [Math]::Min(8000, $s.Length - $i))) }
+            Write-Output "SHOT-END $name"
+          }
+          function ClickClient($h, $cx, $cy) {
+            $p = New-Object W+POINT; $p.X = $cx; $p.Y = $cy; [void][W]::ClientToScreen($h, [ref]$p)
+            [void][W]::SetCursorPos($p.X, $p.Y); Start-Sleep -Milliseconds 150
+            [W]::mouse_event(2, 0, 0, 0, 0); Start-Sleep -Milliseconds 60; [W]::mouse_event(4, 0, 0, 0, 0)
+          }
+          New-Item -ItemType Directory -Force run | Out-Null
+          7z x Grabber_x64.zip -orun -y | Out-Null
+          Set-Content run/settings.ini "[General]`r`ntheme=69 AMOLED`r`nfirstload=false`r`n"
+          $p = Start-Process -FilePath run/Grabber.exe -WorkingDirectory run -PassThru
+          Start-Sleep -Seconds 15
+          Write-Output ("windows: " + [W]::Titles())
+          $main = [W]::Find("Grabber")
+          Shot "main" $main
+          $start = [W]::Find("Start")
+          if ($start -ne [IntPtr]::Zero) { Shot "start-window" $start; [void][W]::SetForegroundWindow($start); [System.Windows.Forms.SendKeys]::SendWait("{ESC}"); Start-Sleep -Seconds 2 }
+          [void][W]::SetForegroundWindow($main); Start-Sleep -Milliseconds 500
+          [System.Windows.Forms.SendKeys]::SendWait("^p"); Start-Sleep -Seconds 4
+          Write-Output ("windows: " + [W]::Titles())
+          $opt = [W]::Find("Options")
+          if ($opt -eq [IntPtr]::Zero) { Shot "no-options" $null; exit 0 }
+          [void][W]::MoveWindow($opt, 10, 5, 1000, 740, $true); Start-Sleep -Seconds 1
+          Shot "options-general" $opt
+          # walk the side menu with the keyboard: Down arrow = next page
+          $tree = 0
+          ClickClient $opt 120 60; Start-Sleep -Milliseconds 500
+          for ($k = 1; $k -le 6; $k++) { [System.Windows.Forms.SendKeys]::SendWait("{DOWN}"); Start-Sleep -Milliseconds 900; Shot ("options-$k") $opt }
+          [System.Windows.Forms.SendKeys]::SendWait("{ESC}"); Start-Sleep -Seconds 1
+          Shot "main-after" $main
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue

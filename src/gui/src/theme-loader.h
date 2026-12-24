@@ -22,6 +22,7 @@ class ThemeLoader : public QObject
 		void themeFileChanged();
 
 	private:
+		bool buildMaterial(const QString &dir, QString &css); // 69: "69 Material" themes
 		QString m_path;
 		QSettings *m_settings;
 		QString m_currentTheme;

@@ -43,6 +43,7 @@ class OptionsWindow : public QDialog
 
 	public slots:
 		void updateContainer(QTreeWidgetItem *current, QTreeWidgetItem *previous);
+		void updatePageTitle(QTreeWidgetItem *current); // 69
 		void on_comboSourcesLetters_currentIndexChanged(int);
 		void on_buttonFolder_clicked();
 		void on_buttonFolderFavorites_clicked();

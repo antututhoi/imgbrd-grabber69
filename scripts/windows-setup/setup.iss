@@ -290,6 +290,9 @@ Source: "{#SrcDir}\sites\Zerochan\sites.txt"; DestDir: "{app}\sites\Zerochan"; F
 Source: "{#SrcDir}\sites\Zerochan\www.zerochan.net\defaults.ini"; DestDir: "{app}\sites\Zerochan\www.zerochan.net"; Flags: ignoreversion
 Source: "{#SrcDir}\dist\common\themes\Default\*"; DestDir: "{localappdata}\Bionus\Grabber\themes\Default"; Flags: recursesubdirs
 Source: "{#SrcDir}\dist\common\themes\QDarkStyleSheet\*"; DestDir: "{localappdata}\Bionus\Grabber\themes\QDarkStyleSheet"; Flags: recursesubdirs
+Source: "{#SrcDir}\dist\common\themes\69 AMOLED\*"; DestDir: "{localappdata}\Bionus\Grabber\themes\69 AMOLED"; Flags: recursesubdirs
+Source: "{#SrcDir}\dist\common\themes\69 Dark\*"; DestDir: "{localappdata}\Bionus\Grabber\themes\69 Dark"; Flags: recursesubdirs
+Source: "{#SrcDir}\dist\common\themes\69 Light\*"; DestDir: "{localappdata}\Bionus\Grabber\themes\69 Light"; Flags: recursesubdirs
 Source: "{#SrcDir}\dist\common\webservices\*.ico"; DestDir: "{localappdata}\Bionus\Grabber\webservices"
 
 [InstallDelete]

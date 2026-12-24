@@ -80,7 +80,7 @@ void MainWindow::init(const QStringList &args, const QMap<QString, QString> &par
 	auto sites = m_profile->getSites();
 
 	m_themeLoader = new ThemeLoader(savePath("themes/", true, false), m_settings, this);
-	m_themeLoader->setTheme(m_settings->value("theme", "Default").toString());
+	m_themeLoader->setTheme(m_settings->value("theme", "69 AMOLED").toString()); // 69: Material theme by default
 	qApp->setStyle(baseStyle(m_settings));
 #ifdef Q_OS_MAC
 	QApplication::instance()->setAttribute(Qt::AA_DontShowIconsInMenus, true);

@@ -1,5 +1,11 @@
 #include "settings/options-window.h"
+#include <QButtonGroup>
 #include <QColorDialog>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QPainter>
+#include <QToolButton>
+#include <QVBoxLayout>
 #include <QComboBox>
 #include <QDir>
 #include <QFile>
@@ -410,7 +416,48 @@ OptionsWindow::OptionsWindow(Profile *profile, ThemeLoader *themeLoader, QWidget
 	for (const QString &theme : themes) {
 		ui->comboTheme->addItem(theme, theme);
 	}
-	ui->comboTheme->setCurrentText(settings->value("theme", "Default").toString());
+	ui->comboTheme->setCurrentText(settings->value("theme", "69 AMOLED").toString());
+
+	// 69: accent colour dots (used by the "69 ..." themes), applied at once
+	{
+		auto *row = new QWidget(this);
+		auto *h = new QHBoxLayout(row);
+		h->setContentsMargins(0, 4, 0, 4);
+		h->setSpacing(10);
+		auto *group = new QButtonGroup(row);
+		group->setExclusive(true);
+		const QString current = settings->value("accent", "#8b7cf6").toString().toLower();
+		const QStringList colors { "#8b7cf6", "#4f8cff", "#2bc4b0", "#3fcf6e", "#b8e000", "#f5c542", "#ff8a3d", "#ff5ca8", "#ff5468", "#e8e8ee" };
+		auto applyAccent = [this, settings](const QString &color) {
+			settings->setValue("accent", color);
+			m_themeLoader->setTheme(ui->comboTheme->currentText());
+		};
+		for (const QString &color : colors) {
+			auto *dot = new QToolButton(row);
+			dot->setCheckable(true);
+			dot->setChecked(color == current);
+			dot->setToolTip(color);
+			dot->setCursor(Qt::PointingHandCursor);
+			dot->setStyleSheet(QString("QToolButton { background-color: %1; border: 3px solid transparent; border-radius: 15px; min-width: 24px; max-width: 24px; min-height: 24px; max-height: 24px; padding: 0; }"
+				"QToolButton:hover { border-color: rgba(128,128,128,140); } QToolButton:checked { border-color: palette(text); }").arg(color));
+			group->addButton(dot);
+			h->addWidget(dot);
+			connect(dot, &QToolButton::clicked, this, [applyAccent, color]() { applyAccent(color); });
+		}
+		auto *custom = new QPushButton(tr("Other..."), row);
+		h->addWidget(custom);
+		connect(custom, &QPushButton::clicked, this, [this, settings, applyAccent, group]() {
+			const QColor c = QColorDialog::getColor(QColor(settings->value("accent", "#8b7cf6").toString()), this, tr("Accent colour"));
+			if (c.isValid()) {
+				for (QAbstractButton *b : group->buttons()) {
+					b->setChecked(false);
+				}
+				applyAccent(c.name());
+			}
+		});
+		h->addStretch(1);
+		ui->formLayout_7->insertRow(1, tr("Accent colour"), row);
+	}
 	const QStringList baseStyles = QStyleFactory::keys();
 	const QString defaultStyle = !baseStyles.isEmpty() ? (baseStyles.contains("windowsvista") ? "windowsvista" : baseStyles.first()) : "";
 	for (const QString &style : baseStyles) {
@@ -567,6 +614,77 @@ OptionsWindow::OptionsWindow(Profile *profile, ThemeLoader *themeLoader, QWidget
 	settings->endGroup();
 
 	connect(this, &QDialog::accepted, this, &OptionsWindow::save);
+
+	// 69: Material look - bigger window, icons in the side menu, a big title above every page
+	resize(qMax(width(), 980), qMax(height(), 720));
+	ui->splitter->setSizes({ 230, 750 });
+	ui->treeWidget->setIndentation(14);
+	ui->treeWidget->setIconSize(QSize(18, 18));
+	ui->treeWidget->ensurePolished();
+	{
+		const QColor iconColor = ui->treeWidget->palette().color(QPalette::Text);
+		auto glyphIcon = [&iconColor](ushort code) {
+			QIcon icon;
+			for (int scale : { 1, 2 }) {
+				QPixmap pix(18 * scale, 18 * scale);
+				pix.fill(Qt::transparent);
+				QPainter p(&pix);
+				p.setRenderHint(QPainter::TextAntialiasing, true);
+				QFont f("Segoe MDL2 Assets");
+				f.setPixelSize(15 * scale);
+				p.setFont(f);
+				p.setPen(iconColor);
+				p.drawText(pix.rect(), Qt::AlignCenter, QString(QChar(code)));
+				p.end();
+				pix.setDevicePixelRatio(scale);
+				icon.addPixmap(pix);
+			}
+			return icon;
+		};
+		// General, Sources, Save, Interface, Blacklist, Ignored tags, Monitoring, Proxy, Web services, Commands, Backup
+		const QList<ushort> glyphs { 0xE713, 0xE774, 0xE74E, 0xE790, 0xE8F8, 0xE8EC, 0xE890, 0xE968, 0xE909, 0xE756, 0xE777 };
+		for (int i = 0; i < ui->treeWidget->topLevelItemCount() && i < glyphs.count(); ++i) {
+			ui->treeWidget->topLevelItem(i)->setIcon(0, glyphIcon(glyphs[i]));
+		}
+	}
+	{
+		auto *right = new QWidget(ui->splitter);
+		auto *v = new QVBoxLayout(right);
+		v->setContentsMargins(18, 2, 6, 0);
+		v->setSpacing(2);
+		auto *title = new QLabel(right);
+		title->setObjectName("optionsPageTitle");
+		auto *sub = new QLabel(right);
+		sub->setObjectName("optionsPageSub");
+		v->addWidget(title);
+		v->addWidget(sub);
+		const int index = ui->splitter->indexOf(ui->stackedWidget);
+		ui->splitter->replaceWidget(index, right);
+		v->addWidget(ui->stackedWidget, 1);
+		ui->stackedWidget->show();
+		ui->splitter->setStretchFactor(1, 1);
+		if (ui->treeWidget->currentItem() == nullptr && ui->treeWidget->topLevelItemCount() > 0) {
+			ui->treeWidget->setCurrentItem(ui->treeWidget->topLevelItem(0));
+		}
+		updatePageTitle(ui->treeWidget->currentItem());
+	}
+}
+
+// 69: big page title ("Main window") with the path above it ("Interface")
+void OptionsWindow::updatePageTitle(QTreeWidgetItem *current)
+{
+	auto *title = findChild<QLabel*>("optionsPageTitle");
+	auto *sub = findChild<QLabel*>("optionsPageSub");
+	if (title == nullptr || sub == nullptr || current == nullptr) {
+		return;
+	}
+	title->setText(current->text(0));
+	QStringList path;
+	for (QTreeWidgetItem *p = current->parent(); p != nullptr; p = p->parent()) {
+		path.prepend(p->text(0));
+	}
+	sub->setText(path.join(QStringLiteral("  \u203A  ")));
+	sub->setVisible(!path.isEmpty());
 }
 
 OptionsWindow::~OptionsWindow()
@@ -1252,6 +1370,7 @@ void OptionsWindow::updateContainer(QTreeWidgetItem *current, QTreeWidgetItem *p
 	if (found) {
 		ui->stackedWidget->setCurrentIndex(index);
 	}
+	updatePageTitle(current); // 69
 }
 
 void OptionsWindow::save()
@@ -1260,7 +1379,7 @@ void OptionsWindow::save()
 
 	// Theme settings
 	const QString theme = ui->comboTheme->currentText();
-	const bool themeChanged = theme != settings->value("theme", "Default").toString();
+	const bool themeChanged = theme != settings->value("theme", "69 AMOLED").toString();
 	const bool scaleFontSizeChanged = ui->checkScaleFontSize->isChecked() != settings->value("Interface/scaleFontSize", true).toBool();
 	if (themeChanged || scaleFontSizeChanged) {
 		if (m_themeLoader->setTheme(theme)) {

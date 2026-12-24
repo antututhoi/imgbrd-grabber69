@@ -1,20 +1,7 @@
 name: Build
 
 on:
-  push:
-    paths-ignore:
-      - 'docs/**'
-      - '**.md'
-    branches-ignore:
-      - crowdin
-    tags:
-      - 'v*'
-  pull_request:
-    paths-ignore:
-      - 'docs/**'
-      - '**.md'
-    branches-ignore:
-      - crowdin
+  workflow_dispatch:   # 69: only by hand in this fork (build-69.yml builds the Windows version)
 
 env:
   QT_VERSION: 6.11.1

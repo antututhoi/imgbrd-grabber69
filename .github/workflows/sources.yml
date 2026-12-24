@@ -1,13 +1,7 @@
 name: Sources
 
 on:
-  push:
-    branches: [master, develop]
-    paths:
-      - '.github/workflows/sources.yml'
-      - 'scripts/generate-sources-metadata.js'
-      - 'scripts/package-sources.sh'
-      - 'src/sites/**/model.ts'
+  workflow_dispatch:   # 69: off in this fork
 
 jobs:
   sources:

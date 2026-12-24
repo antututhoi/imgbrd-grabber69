@@ -1,9 +1,7 @@
 name: Homebrew release
 
 on:
-  release:
-    types: [published]
-  workflow_dispatch:
+  workflow_dispatch:   # 69: off in this fork
 
 env:
   BREW_TAP: Bionus/imgbrd-grabber
