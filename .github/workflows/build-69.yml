@@ -25,7 +25,7 @@ jobs:
     runs-on: windows-2022
 
     env:
-      GRABBER_VERSION: 7.14.0-69
+      GRABBER_VERSION: 7.14.69
       GRABBER_IS_NIGHTLY: 0
       MYSQL_DRIVER_URL: https://github.com/thecodemonkey86/qt_mysql_driver/releases/download/qmysql_6.11.1/qsqlmysql.dll_Qt_SQL_driver_6.11.1_MSVC2022_64-bit.zip
       OPENSSL_ROOT_DIR: ${{ github.workspace }}\vendor\OpenSSL
