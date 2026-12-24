@@ -27,6 +27,7 @@ class ThemeLoader : public QObject
 		QSettings *m_settings;
 		QString m_currentTheme;
 		QFileSystemWatcher m_watcher;
+		bool m_paletteChanged = false; // 69
 };
 
 #endif // THEME_LOADER_H

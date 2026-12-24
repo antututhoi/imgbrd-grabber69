@@ -6,6 +6,8 @@
 #include <QImage>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPalette>
+#include <QStyle>
 #include <QScreen>
 #include <QSettings>
 #include <functional>
@@ -208,6 +210,31 @@ bool ThemeLoader::buildMaterial(const QString &dir, QString &css)
 	for (auto it = tokens.constBegin(); it != tokens.constEnd(); ++it) {
 		css.replace("@" + it.key() + "@", it.value().name());
 	}
+
+	// colours for what the style sheet can't reach (links, custom painted widgets)
+	QPalette p = qApp->style()->standardPalette();
+	p.setColor(QPalette::Window, bg);
+	p.setColor(QPalette::WindowText, text);
+	p.setColor(QPalette::Base, tokens["field"]);
+	p.setColor(QPalette::AlternateBase, tokens["surf_alt"]);
+	p.setColor(QPalette::Text, text);
+	p.setColor(QPalette::Button, surf);
+	p.setColor(QPalette::ButtonText, text);
+	p.setColor(QPalette::Highlight, tonal);
+	p.setColor(QPalette::HighlightedText, onTonal);
+	p.setColor(QPalette::Link, accent);
+	p.setColor(QPalette::LinkVisited, onTonal);
+	p.setColor(QPalette::ToolTipBase, surf2);
+	p.setColor(QPalette::ToolTipText, text);
+	p.setColor(QPalette::PlaceholderText, dim);
+	p.setColor(QPalette::Mid, outline);
+	p.setColor(QPalette::Dark, outline2);
+	p.setColor(QPalette::Light, surf2);
+	p.setColor(QPalette::Disabled, QPalette::Text, dim2);
+	p.setColor(QPalette::Disabled, QPalette::WindowText, dim2);
+	p.setColor(QPalette::Disabled, QPalette::ButtonText, dim2);
+	qApp->setPalette(p);
+	m_paletteChanged = true;
 	css.replace("@gen@", gen);
 	// image file names without extension in the template -> png
 	css.replace(".svg)", ".png)");
@@ -247,6 +274,10 @@ bool ThemeLoader::setTheme(const QString &name)
 	} else {
 		// Replace urls relative paths by absolute ones
 		css.replace("url(", "url(" + dir);
+		if (m_paletteChanged) { // back from a "69" theme
+			qApp->setPalette(qApp->style()->standardPalette());
+			m_paletteChanged = false;
+		}
 	}
 
 	// Update watcher if necessary
