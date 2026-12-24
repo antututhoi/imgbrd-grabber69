@@ -150,7 +150,6 @@ jobs:
       - name: Screenshots (only on the shot69 branch)
         if: github.ref == 'refs/heads/shot69'
         shell: pwsh
-        env:
         run: |
           try { Set-DisplayResolution -Width 1600 -Height 1000 -Force -ErrorAction Stop } catch { Write-Output "resolution: $_" }
           Add-Type -AssemblyName System.Windows.Forms,System.Drawing
