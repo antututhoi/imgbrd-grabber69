@@ -222,6 +222,13 @@ jobs:
           Key "{ESC}"; Start-Sleep -Seconds 1; Key "{ESC}"; Start-Sleep -Seconds 1
           ClickAbs 50 211; Start-Sleep -Seconds 4; Shot "liked" $null
           ClickAbs 50 271; Start-Sleep -Seconds 1; Shot "downloads" $null
+          ClickAbs 50 95; Start-Sleep -Seconds 1
+          foreach ($t in @("animated_gif no_humans", "video no_humans")) {
+            $n = $t.Split(" ")[0]
+            ClickAbs 500 90; Key "^a"; Key $t; Key "{ENTER}"; Start-Sleep -Seconds 9
+            [void][W]::SetCursorPos(440, 200); Start-Sleep -Milliseconds 300; [void][W]::SetCursorPos(442, 202); Start-Sleep -Seconds 5; Shot "$n-hover" $null
+            ClickAbs 442 202; Start-Sleep -Seconds 8; Shot "$n-viewer" $null; Key "{ESC}"; Start-Sleep -Seconds 1
+          }
           Get-Content run/main.log -Tail 25 -ErrorAction SilentlyContinue
           $start = [W]::Find("Start")
           if ($start -ne [IntPtr]::Zero) { Shot "start-window" $start; [void][W]::SetForegroundWindow($start); [System.Windows.Forms.SendKeys]::SendWait("{ESC}"); Start-Sleep -Seconds 2 }
