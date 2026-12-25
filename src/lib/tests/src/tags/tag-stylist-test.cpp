@@ -124,7 +124,7 @@ TEST_CASE("TagStylist")
 
 		TagStylist stylist(new Profile(&settings, QList<Favorite>()));
 		QString actual = stylist.stylished(QList<Tag>() << tag, true).join("");
-		std::string expected = "<a href=\"tag_text\" style=\"color:#aa0000; font-family:'[^']*'; font-size:[0-9]+pt; font-style:normal; font-weight:400; text-decoration:none;\">tag_text</a> <span style=\"color:#aaa\">\\(123\\)</span>";
+		std::string expected = "<a href=\"tag_text\" style=\"color:#aa0000; font-family:'[^']*'; font-size:[0-9]+pt; font-style:normal; font-weight:400; text-decoration:none;\">tag_text</a> <span style=\"color:#8f8f9a\">\\(123\\)</span>";
 		REQUIRE_THAT(actual.toStdString(), Matches(expected));
 	}
 

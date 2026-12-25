@@ -13,7 +13,7 @@ TEST_CASE("Logging")
 
 		SECTION("Coloring")
 		{
-			REQUIRE(logToHtml("[12:34:56.123][Warning] test") == QString("<span style='color:darkgreen'>[12:34:56.123]</span><span style='color:orange'>[Warning] test</span>"));
+			REQUIRE(logToHtml("[12:34:56.123][Warning] test") == QString("<span style='color:#006400'>[12:34:56.123]</span><span style='color:#ffa500'>[Warning] test</span>"));
 		}
 
 		SECTION("Escape HTML")
