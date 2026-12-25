@@ -202,7 +202,7 @@ jobs:
           }
           New-Item -ItemType Directory -Force run | Out-Null
           7z x Grabber_x64.zip -orun -y | Out-Null
-          Set-Content run/settings.ini "[General]`r`ntheme=69 AMOLED`r`nfirstload=false`r`ncrashed=false`r`nsites=safebooru.org`r`nlimit=30`r`nsend_usage_data=false`r`ncheck_for_updates=-1`r`n[Coloring]`r`nColors\generals=#000000`r`n"
+          Set-Content run/settings.ini "[General]`r`ntheme=69 AMOLED`r`nfirstload=false`r`ncrashed=false`r`nsites=safebooru.org`r`nlimit=30`r`nsend_usage_data=false`r`ncheck_for_updates=-1`r`nssl_autocorrect=always`r`n[Coloring]`r`nColors\generals=#000000`r`n"
           Set-Content run/tabs.json '{"version":2,"current":0,"tabs":[{"type":"tag","tags":["landscape","no_humans"],"page":1,"perpage":30,"columns":1,"sites":["safebooru.org"],"postFiltering":[],"mergeResults":false,"isLocked":false,"lastUrls":{}},{"type":"tag","tags":["cat","no_humans"],"page":1,"perpage":30,"columns":1,"sites":["safebooru.org"],"postFiltering":[],"mergeResults":false,"isLocked":true,"lastUrls":{}}]}'
           $p = Start-Process -FilePath run/Grabber.exe -WorkingDirectory run -PassThru
           Start-Sleep -Seconds 25
