@@ -29,6 +29,8 @@ class FixedSizeGridLayout;
 class TextEdit;
 class VerticalScrollArea;
 class ViewerWindow;
+class QFrame;
+class QSlider;
 
 class SearchTab : public QWidget
 {
@@ -61,6 +63,15 @@ class SearchTab : public QWidget
 		bool isLocked() const;
 		void setLocked(bool locked);
 
+		// 69: new layout
+		QPixmap tabPicture() const;
+		QPixmap pictureOf(const QSharedPointer<Image> &img) const;
+		bool hasImage(const QSharedPointer<Image> &img) const;
+		int resultsTotal() const;
+		QString sitesLabel() const;
+		void saveImage(const QSharedPointer<Image> &img);
+		bool eventFilter(QObject *object, QEvent *event) override;
+
 	protected:
 		void setSelectedSources(QSettings *settings);
 		void setTagsFromPages(const QMap<QString, QList<QSharedPointer<Page>>> &pages);
@@ -82,6 +93,12 @@ class SearchTab : public QWidget
 		void setFavoriteImage(const QString &name);
 
 	private:
+		void setupWorkspace();
+		void polishButtons();
+		void setCompact(bool compact);
+		void setWallWidth(int width, bool save = true);
+		void updateSelection();
+		void selectAll();
 		void addLayout(QLayout *layout, int row, int column);
 
 	public slots:
@@ -146,6 +163,8 @@ class SearchTab : public QWidget
 		void batchAddUnique(const DownloadQueryImage &);
 
 		void tagsChanged();
+		void previewsChanged();
+		void imageHovered(const QSharedPointer<Image> &img, const QPixmap &pixmap);
 		void wikiChanged();
 
 	protected:
@@ -181,8 +200,8 @@ class SearchTab : public QWidget
 		int m_pageMax;
 		bool m_stop;
 		int m_lastToggle;
-		bool m_endlessLoadingEnabled, m_endlessLoadingEnabledPast;
-		int m_endlessLoadOffset;
+		bool m_endlessLoadingEnabled = false, m_endlessLoadingEnabledPast = false;
+		int m_endlessLoadOffset = 0;
 		bool m_pageMergedMode;
 		QPointer<ViewerWindow> m_lastViewerWindow;
 
@@ -193,6 +212,14 @@ class SearchTab : public QWidget
 		SearchQuery m_lastQuery;
 		bool m_hasLastQuery = false;
 		QList<QPair<int, QSet<QString>>> m_mergedMd5s;
+
+		// 69: new layout
+		bool m_workspace = false;
+		bool m_compact = false;
+		int m_wallWidth = 220;
+		QFrame *m_selectionBar = nullptr;
+		QLabel *m_selectionLabel = nullptr;
+		QSlider *m_wallSlider = nullptr;
 
 		// UI stuff
 		TextEdit *m_postFiltering = nullptr;

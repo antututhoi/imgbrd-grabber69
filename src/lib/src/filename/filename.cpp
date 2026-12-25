@@ -1,3 +1,4 @@
+#include "utils/readable-color.h"
 #include "filename/filename.h"
 #include <QCollator>
 #include <QDir>
@@ -294,9 +295,9 @@ bool Filename::returnError(const QString &msg, QString *error)
 }
 bool Filename::isValid(Profile *profile, QString *error) const
 {
-	static const QString red = QStringLiteral("<span style=\"color:red\">%1</span>");
-	static const QString orange = QStringLiteral("<span style=\"color:orange\">%1</span>");
-	static const QString green = QStringLiteral("<span style=\"color:green\">%1</span>");
+	const QString red = "<span style=\"color:" + readableColor(QStringLiteral("red")) + "\">%1</span>";
+	const QString orange = "<span style=\"color:" + readableColor(QStringLiteral("orange")) + "\">%1</span>";
+	const QString green = "<span style=\"color:" + readableColor(QStringLiteral("green")) + "\">%1</span>";
 
 	// Field must be filled
 	if (m_format.isEmpty()) {

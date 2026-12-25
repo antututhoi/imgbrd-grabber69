@@ -90,6 +90,7 @@ class Image : public QObject, public Downloadable
 		bool isValid() const;
 		Profile *getProfile() const { return m_profile; }
 		const ImageSize &mediaForSize(const QSize &size, bool thumbnail = false);
+		QUrl mediaForWidth(int width) const; // 69: smallest still picture at least that wide
 		QList<QPair<QString, int>> ugoiraFrameInformation() const;
 		void remove(const QStringList &paths);
 

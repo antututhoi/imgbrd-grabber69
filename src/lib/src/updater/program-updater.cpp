@@ -11,8 +11,9 @@
 #include "network/network-reply.h"
 
 
+// 69: never offer the original program as an update, it would replace this one
 ProgramUpdater::ProgramUpdater()
-	: ProgramUpdater(QStringLiteral("https://api.github.com/repos/Bionus/imgbrd-grabber"))
+	: ProgramUpdater(QStringLiteral("https://api.github.com/repos/antututhoi/imgbrd-grabber69"))
 {}
 
 ProgramUpdater::ProgramUpdater(QString baseUrl)
@@ -50,7 +51,7 @@ void ProgramUpdater::checkForUpdatesDone()
 		QString changelog;
 	#else
 		const QString latest = lastRelease["name"].toString().mid(1);
-		const bool isNew = compareVersions(latest, QString(VERSION)) > 0;
+		const bool isNew = !latest.isEmpty() && compareVersions(latest, QString(VERSION)) > 0;
 		const QString changelog = lastRelease["body"].toString();
 	#endif
 

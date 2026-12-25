@@ -1,5 +1,12 @@
 #include "tabs/search-tab.h"
 #include <QCompleter>
+#include <QFrame>
+#include <QHBoxLayout>
+#include <QScrollBar>
+#include <QSlider>
+#include <QTimer>
+#include <QToolButton>
+#include <QWheelEvent>
 #include <QEventLoop>
 #include <QMenu>
 #include <QMessageBox>
@@ -28,7 +35,9 @@
 #include "ui/fixed-size-grid-layout.h"
 #include "ui/QBouton.h"
 #include "ui/text-edit.h"
+#include "ui/ui-colors.h"
 #include "ui/verticalscrollarea.h"
+#include "ui/wall-tile.h"
 #include "viewer/viewer-window.h"
 
 #define FIXED_IMAGE_WIDTH 150
@@ -97,6 +106,287 @@ void SearchTab::init()
 	}
 }
 
+
+// 69: new layout -------------------------------------------------------------------------------------
+
+void SearchTab::setupWorkspace()
+{
+	m_wallWidth = qBound(110, m_settings->value("Interface/wallWidth", 220).toInt(), 520);
+
+	// The scroll area must not add empty space around the wall
+	if (ui_scrollAreaResults != nullptr) {
+		ui_scrollAreaResults->viewport()->installEventFilter(this);
+		ui_scrollAreaResults->installEventFilter(this);
+	}
+	installEventFilter(this);
+
+	// "Get selected" is in the selection bar
+	if (ui_buttonGetSel != nullptr) {
+		ui_buttonGetSel->hide();
+	}
+
+	// Picture size
+	auto *fields = findChild<QHBoxLayout*>("layoutFields");
+	if (fields != nullptr) {
+		m_wallSlider = new QSlider(Qt::Horizontal, this);
+		m_wallSlider->setObjectName("wallSlider");
+		m_wallSlider->setRange(110, 520);
+		m_wallSlider->setValue(m_wallWidth);
+		m_wallSlider->setFixedWidth(110);
+		m_wallSlider->setToolTip(tr("Picture size (or Ctrl + mouse wheel)"));
+		connect(m_wallSlider, &QSlider::valueChanged, this, [this](int value) { setWallWidth(value); });
+		fields->addSpacing(6);
+		fields->addWidget(m_wallSlider);
+	}
+
+	// Bar shown when pictures are selected
+	m_selectionBar = new QFrame(this);
+	m_selectionBar->setObjectName("selectionBar");
+	auto *layout = new QHBoxLayout(m_selectionBar);
+	layout->setContentsMargins(16, 7, 8, 7);
+	layout->setSpacing(6);
+	m_selectionLabel = new QLabel(m_selectionBar);
+	m_selectionLabel->setObjectName("selectionLabel");
+	layout->addWidget(m_selectionLabel);
+	layout->addSpacing(8);
+	auto addButton = [&](const QString &icon, const QString &text, const QString &tooltip, bool main) {
+		auto *button = new QPushButton(icon69(icon, main ? uiColors().onAccent : uiColors().onTonal), text, m_selectionBar);
+		button->setObjectName(main ? "selectionMain" : "selectionButton");
+		button->setToolTip(tooltip);
+		button->setFocusPolicy(Qt::NoFocus);
+		layout->addWidget(button);
+		return button;
+	};
+	connect(addButton("download", tr("Download"), tr("Download the selected pictures now"), true), &QPushButton::clicked, this, &SearchTab::contextSaveSelected);
+	connect(addButton("queue", tr("Add to list"), tr("Add the selected pictures to the Downloads page"), false), &QPushButton::clicked, this, &SearchTab::getSel);
+	connect(addButton("all", tr("All"), tr("Select every picture on this page"), false), &QPushButton::clicked, this, &SearchTab::selectAll);
+	connect(addButton("close", QString(), tr("Clear the selection"), false), &QPushButton::clicked, this, [this]() {
+		const auto images = m_selectedImagesPtrs;
+		for (const auto &img : images) {
+			unselectImage(img);
+			if (m_boutons.contains(img.data())) {
+				m_boutons[img.data()]->setChecked(false);
+			}
+		}
+		updateSelection();
+	});
+	m_selectionBar->hide();
+
+	polishButtons();
+}
+
+// Clean icons instead of "<<" or "O&k"
+void SearchTab::polishButtons()
+{
+	auto setIcon = [this](const char *name, const QString &icon, const QString &tooltip) {
+		auto *button = findChild<QPushButton*>(name);
+		if (button == nullptr) {
+			return;
+		}
+		const QKeySequence shortcut = button->shortcut();
+		button->setText(QString());
+		button->setIcon(icon69(icon));
+		button->setIconSize(QSize(18, 18));
+		button->setMinimumWidth(30);
+		button->setMaximumWidth(40);
+		if (!tooltip.isEmpty() && button->toolTip().isEmpty()) {
+			button->setToolTip(tooltip);
+		}
+		if (!shortcut.isEmpty()) {
+			button->setShortcut(shortcut); // changing the text removes the shortcut
+		}
+		button->style()->unpolish(button);
+		button->style()->polish(button);
+	};
+	setIcon("buttonFirstPage", "first", tr("First page"));
+	setIcon("buttonPreviousPage", "left", tr("Previous page"));
+	setIcon("buttonNextPage", "right", tr("Next page"));
+	setIcon("buttonLastPage", "last", tr("Last page"));
+	setIcon("buttonHistoryBack", "left", tr("Previous search"));
+	setIcon("buttonHistoryNext", "right", tr("Next search"));
+	setIcon("buttonTags", "search", tr("Search"));
+	setIcon("buttonSearch", "filter", tr("Advanced search"));
+	setIcon("pushButton", "tune", tr("More options"));
+
+	// Do not stretch the other buttons on a wide window
+	for (const char *name : { "buttonSourcesList", "buttonMonitor", "buttonGetpage", "buttonGetAll" }) {
+		auto *button = findChild<QPushButton*>(name);
+		if (button != nullptr) {
+			button->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+			if (!button->text().isEmpty()) {
+				button->setProperty("fullText", button->text());
+			}
+		}
+	}
+	setCompact(width() < 690);
+}
+
+// Icons instead of texts for the buttons at the bottom when there is no room
+void SearchTab::setCompact(bool compact)
+{
+	m_compact = compact;
+	const QList<QPair<const char*, QString>> buttons { { "buttonSourcesList", "browser" }, { "buttonMonitor", "bell" }, { "buttonGetpage", "download" }, { "buttonGetAll", "stack" } };
+	for (const auto &pair : buttons) {
+		auto *button = findChild<QPushButton*>(pair.first);
+		if (button == nullptr) {
+			continue;
+		}
+		const QString text = button->property("fullText").toString();
+		const QString wanted = compact ? QString() : text;
+		if (button->text() == wanted && button->icon().isNull() != compact) {
+			continue;
+		}
+		button->setText(wanted);
+		button->setIcon(compact ? icon69(pair.second) : QIcon());
+		button->setToolTip(compact ? QString(text).remove('&') : QString());
+		button->style()->unpolish(button);
+		button->style()->polish(button);
+	}
+}
+
+void SearchTab::setWallWidth(int width, bool save)
+{
+	width = qBound(110, width, 520);
+	if (save) {
+		m_settings->setValue("Interface/wallWidth", width);
+	}
+	if (width == m_wallWidth) {
+		return;
+	}
+	m_wallWidth = width;
+
+	if (m_wallSlider != nullptr && m_wallSlider->value() != width) {
+		const QSignalBlocker blocker(m_wallSlider);
+		m_wallSlider->setValue(width);
+	}
+	for (FixedSizeGridLayout *layout : qAsConst(m_layouts)) {
+		layout->setWall(width);
+	}
+}
+
+void SearchTab::updateSelection()
+{
+	if (m_selectionBar == nullptr) {
+		return;
+	}
+
+	const int count = m_selectedImagesPtrs.count();
+	for (ImagePreview *preview : qAsConst(m_boutons)) {
+		if (preview->tile() != nullptr) {
+			preview->tile()->setSelecting(count > 0);
+		}
+	}
+
+	if (count == 0) {
+		m_selectionBar->hide();
+		return;
+	}
+	m_selectionLabel->setText(tr("%n selected", "", count));
+	m_selectionBar->adjustSize();
+	const QWidget *area = ui_scrollAreaResults != nullptr ? static_cast<QWidget*>(ui_scrollAreaResults) : this;
+	const QPoint corner = area->mapTo(this, QPoint(0, 0));
+	const int width = qMin(m_selectionBar->sizeHint().width(), qMax(60, area->width() - 8));
+	m_selectionBar->setGeometry(corner.x() + (area->width() - width) / 2, corner.y() + area->height() - m_selectionBar->sizeHint().height() - 14, width, m_selectionBar->sizeHint().height());
+	m_selectionBar->show();
+	m_selectionBar->raise();
+}
+
+void SearchTab::selectAll()
+{
+	for (ImagePreview *preview : qAsConst(m_boutons)) {
+		if (!preview->image()->isGallery()) {
+			selectImage(preview->image());
+			preview->setChecked(true);
+		}
+	}
+	updateSelection();
+}
+
+bool SearchTab::eventFilter(QObject *object, QEvent *event)
+{
+	if (m_workspace) {
+		if (object == this) {
+			if (event->type() == QEvent::LanguageChange) {
+				QTimer::singleShot(0, this, &SearchTab::polishButtons);
+			} else if (event->type() == QEvent::StyleChange) {
+				// not directly: changing icons can trigger a new style change
+				if (!property("polishing").toBool()) {
+					setProperty("polishing", true);
+					QTimer::singleShot(0, this, [this]() {
+						polishButtons();
+						setProperty("polishing", false);
+					});
+				}
+			} else if (event->type() == QEvent::Resize && (width() < 690) != m_compact) {
+				setCompact(width() < 690);
+			} else if (event->type() == QEvent::Show) {
+				setWallWidth(m_settings->value("Interface/wallWidth", 220).toInt(), false);
+			}
+		} else if (ui_scrollAreaResults != nullptr && event->type() == QEvent::Resize && object == ui_scrollAreaResults) {
+			QTimer::singleShot(0, this, &SearchTab::updateSelection);
+		} else if (ui_scrollAreaResults != nullptr && event->type() == QEvent::Wheel && object == ui_scrollAreaResults->viewport()) {
+			auto *wheel = static_cast<QWheelEvent*>(event);
+			if (wheel->modifiers().testFlag(Qt::ControlModifier)) {
+				setWallWidth(m_wallWidth + (wheel->angleDelta().y() > 0 ? 25 : -25));
+				return true;
+			}
+		}
+	}
+	return QWidget::eventFilter(object, event);
+}
+
+QPixmap SearchTab::tabPicture() const
+{
+	for (const auto &img : m_images) {
+		const QPixmap pixmap = img->previewImage();
+		if (!pixmap.isNull()) {
+			return pixmap;
+		}
+	}
+	return {};
+}
+
+bool SearchTab::hasImage(const QSharedPointer<Image> &img) const
+{ return !img.isNull() && m_images.contains(img); }
+
+QPixmap SearchTab::pictureOf(const QSharedPointer<Image> &img) const
+{
+	ImagePreview *preview = m_boutons.value(img.data(), nullptr);
+	if (preview != nullptr && preview->tile() != nullptr && !preview->tile()->pixmap().isNull()) {
+		return preview->tile()->pixmap();
+	}
+	return img.isNull() ? QPixmap() : const_cast<const Image*>(img.data())->previewImage();
+}
+
+int SearchTab::resultsTotal() const
+{
+	int total = -1;
+	for (const auto &pages : m_pages) {
+		if (!pages.isEmpty() && pages.first()->isValid() && pages.first()->imagesCount() > 0) {
+			total = qMax(0, total) + pages.first()->imagesCount();
+		}
+	}
+	return total;
+}
+
+QString SearchTab::sitesLabel() const
+{
+	const QList<Site*> sites = loadSites();
+	if (sites.isEmpty()) {
+		return tr("No source");
+	}
+	return sites.count() == 1 ? sites.first()->name() : tr("%n source(s)", "", sites.count());
+}
+
+void SearchTab::saveImage(const QSharedPointer<Image> &img)
+{
+	if (m_boutons.contains(img.data())) {
+		m_boutons[img.data()]->saveImage();
+	}
+}
+
+// ----------------------------------------------------------------------------------------------------
+
 SearchTab::~SearchTab()
 {
 	m_pages.clear();
@@ -131,6 +421,11 @@ void SearchTab::optionsChanged()
 {
 	log(QStringLiteral("Updating settings for tab \"%1\".").arg(windowTitle()), Logger::Debug);
 	// ui->retranslateUi(this);
+
+	if (m_selectionBar == nullptr && isWorkspace(m_settings)) {
+		m_workspace = true;
+		setupWorkspace();
+	}
 
 	ui_spinImagesPerPage->setValue(m_settings->value("limit", 20).toInt());
 	ui_spinColumns->setValue(m_settings->value("columns", 1).toInt());
@@ -252,7 +547,7 @@ QStringList SearchTab::reasonsToFail(Page *page, const QStringList &completion, 
 
 		if (c > 0) {
 			QStringList res = results.values(), cl = clean.values();
-			*meant = QString(R"(<a href="%1" style="color:black;text-decoration:none;">%2</a>)").arg(cl.join(" ").toHtmlEscaped(), res.join(" "));
+			*meant = QString(R"(<a href="%1" style="text-decoration:none;">%2</a>)").arg(cl.join(" ").toHtmlEscaped(), res.join(" "));
 		}
 	}
 
@@ -307,6 +602,8 @@ void SearchTab::clear()
 	m_images.clear();
 
 	m_selectedImagesPtrs.clear();
+	m_selectedImages.clear();
+	updateSelection();
 	m_thumbnailsLoading.clear();
 	m_validImages.clear();
 }
@@ -843,7 +1140,7 @@ QWidget *SearchTab::createImageThumbnail()
 {
 	auto *w = new QWidget(this);
 
-	const bool fixedWidthLayout = m_settings->value("resultsFixedWidthLayout", false).toBool();
+	const bool fixedWidthLayout = !m_workspace && m_settings->value("resultsFixedWidthLayout", false).toBool();
 	const int borderSize = m_settings->value("borders", 3).toInt();
 	const qreal upscale = m_settings->value("thumbnailUpscale", 1.0).toDouble();
 	const int imageSize = qFloor(FIXED_IMAGE_WIDTH * upscale);
@@ -878,10 +1175,17 @@ void SearchTab::contextSaveSelected()
 	for (const QSharedPointer<Image> &img : qAsConst(m_selectedImagesPtrs)) {
 		auto *downloader = new ImageDownloader(m_profile, img, fn, path, 1, true, true, this);
 		if (m_boutons.contains(img.data())) {
-			connect(downloader, &ImageDownloader::downloadProgress, [this](const QSharedPointer<Image> &img, qint64 v1, qint64 v2) {
+			connect(downloader, &ImageDownloader::downloadProgress, this, [this](const QSharedPointer<Image> &img, qint64 v1, qint64 v2) {
 				ImagePreview *preview = m_boutons.value(img.data(), nullptr);
 				if (preview != nullptr) {
 					preview->setDownloadProgress(v1, v2);
+				}
+			});
+			connect(downloader, &ImageDownloader::saved, this, [this](const QSharedPointer<Image> &img) {
+				ImagePreview *preview = m_boutons.value(img.data(), nullptr);
+				if (preview != nullptr) {
+					preview->setDownloadProgress(0, 0);
+					preview->refreshSaved();
 				}
 			});
 		}
@@ -952,6 +1256,11 @@ void SearchTab::addResultsImage(const QSharedPointer<Image> &img, Page *page, bo
 	FixedSizeGridLayout *layout = m_layouts[layoutKey];
 	layout->insertWidget(relativePosition, widget);
 
+	if (preview->tile() != nullptr) {
+		preview->tile()->setSelecting(!m_selectedImagesPtrs.isEmpty());
+		connect(preview, &ImagePreview::hovered, this, [this, preview]() { emit imageHovered(preview->image(), preview->tile()->pixmap()); });
+		connect(preview, &ImagePreview::pixmapChanged, this, &SearchTab::previewsChanged);
+	}
 	connect(preview, &ImagePreview::finished, this, &SearchTab::finishedLoadingPreview);
 	connect(preview, &ImagePreview::clicked, [this, absolutePosition]() { this->openImage(absolutePosition); });
 	connect(preview, &ImagePreview::toggled, [this, absolutePosition](bool toggle, bool range) { this->toggleImage(absolutePosition, toggle, range); });
@@ -1031,6 +1340,7 @@ void SearchTab::getSel()
 	for (auto *l : qAsConst(m_boutons)) {
 		l->setChecked(false);
 	}
+	updateSelection();
 }
 
 void SearchTab::updateCheckboxes()
@@ -1187,6 +1497,7 @@ void SearchTab::toggleImage(int id, bool toggle, bool range)
 	}
 
 	m_lastToggle = id;
+	updateSelection();
 }
 
 
@@ -1433,6 +1744,9 @@ void SearchTab::loadPage()
 
 void SearchTab::addLayout(QLayout *layout, int row, int column)
 {
+	if (m_workspace) {
+		layout->setContentsMargins(0, 0, 4, 8);
+	}
 	auto *layoutWidget = new QWidget;
 	layoutWidget->setLayout(layout);
 	ui_layoutResults->addWidget(layoutWidget, row, column);
@@ -1443,6 +1757,11 @@ FixedSizeGridLayout *SearchTab::createImagesLayout(QSettings *settings)
 	const int hSpace = settings->value("Margins/horizontal", 6).toInt();
 	const int vSpace = settings->value("Margins/vertical", 6).toInt();
 	auto *l = new FixedSizeGridLayout(hSpace, vSpace);
+	if (m_workspace) {
+		l->setWall(m_wallWidth);
+		l->setContentsMargins(0, 0, 0, 0);
+		return l;
+	}
 
 	const bool fixedWidthLayout = settings->value("resultsFixedWidthLayout", false).toBool();
 	if (fixedWidthLayout) {

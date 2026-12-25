@@ -11,6 +11,7 @@
 #include <QScreen>
 #include <QSettings>
 #include <functional>
+#include "ui/ui-colors.h"
 
 
 ThemeLoader::ThemeLoader(QString path, QSettings *settings, QObject *parent)
@@ -28,7 +29,7 @@ QStringList ThemeLoader::getAllThemes() const
 // 69: helpers for the "69 Material" themes ------------------------------------------------------------
 namespace
 {
-	QColor mix(const QColor &a, const QColor &b, double t)
+	QColor mix(const QColor &a, const QColor &b, double t) // NOLINT
 	{
 		return QColor::fromRgbF(
 			static_cast<float>(a.redF() * (1 - t) + b.redF() * t),
@@ -235,6 +236,24 @@ bool ThemeLoader::buildMaterial(const QString &dir, QString &css)
 	p.setColor(QPalette::Disabled, QPalette::ButtonText, dim2);
 	qApp->setPalette(p);
 	m_paletteChanged = true;
+
+	UiColors ui;
+	ui.bg = bg;
+	ui.surf = surf;
+	ui.surf2 = surf2;
+	ui.field = tokens["field"];
+	ui.text = text;
+	ui.dim = dim;
+	ui.dim2 = dim2;
+	ui.outline = outline;
+	ui.outline2 = outline2;
+	ui.accent = accent;
+	ui.onAccent = onAccent;
+	ui.tonal = tonal;
+	ui.tonalHover = tokens["tonal_hover"];
+	ui.onTonal = onTonal;
+	ui.dark = dark;
+	setUiColors(ui);
 	css.replace("@gen@", gen);
 	// image file names without extension in the template -> png
 	css.replace(".svg)", ".png)");
@@ -262,6 +281,7 @@ bool ThemeLoader::setTheme(const QString &name)
 	QFile f(cssFile);
 	if (!f.open(QFile::ReadOnly | QFile::Text)) {
 		qApp->setStyleSheet(defaultStyleSheet);
+		guessUiColors();
 		return false;
 	}
 
@@ -269,7 +289,8 @@ bool ThemeLoader::setTheme(const QString &name)
 	f.close();
 
 	// 69: "69 Material" themes get their colours and images here; their urls are already absolute
-	if (buildMaterial(dir, css)) {
+	const bool material = buildMaterial(dir, css);
+	if (material) {
 		defaultStyleSheet.clear(); // the theme sets its own font size
 	} else {
 		// Replace urls relative paths by absolute ones
@@ -291,6 +312,9 @@ bool ThemeLoader::setTheme(const QString &name)
 	}
 
 	qApp->setStyleSheet(defaultStyleSheet + css);
+	if (!material) {
+		guessUiColors();
+	}
 	return true;
 }
 

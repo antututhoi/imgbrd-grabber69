@@ -1431,6 +1431,34 @@ const ImageSize &Image::mediaForSize(const QSize &size, bool thumbnail)
 	return *ret;
 }
 
+QUrl Image::mediaForWidth(int width) const
+{
+	static const QStringList extensions { "jpg", "jpeg", "png", "webp" };
+	const QUrl thumbnail = m_sizes[Size::Thumbnail]->url;
+	auto usable = [&](const QSharedPointer<ImageSize> &media) {
+		return !media.isNull() && media->url.isValid() && !media->url.isEmpty() && media->url != thumbnail && extensions.contains(getExtension(media->url).toLower());
+	};
+
+	QSharedPointer<ImageSize> ret;
+	for (const QSharedPointer<ImageSize> &media : m_allSizes) {
+		if (usable(media) && media->size.width() >= width && (ret.isNull() || media->size.width() < ret->size.width())) {
+			ret = media;
+		}
+	}
+
+	// Sizes are often unknown, but samples are always around 850px
+	const auto sample = m_sizes.value(Size::Sample);
+	if (ret.isNull() && usable(sample)) {
+		ret = sample;
+	}
+
+	// Never load huge files just for a preview
+	if (ret.isNull() || ret->size.width() > 2400 || ret->fileSize > 4 * 1024 * 1024) {
+		return {};
+	}
+	return ret->url;
+}
+
 QList<QPair<QString, int>> Image::ugoiraFrameInformation() const
 {
 	// Ensure the ugoira metadata is loaded first

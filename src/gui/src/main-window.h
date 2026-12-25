@@ -4,6 +4,7 @@
 #define CLOSED_TAB_HISTORY_MAX 20
 
 #include <QMainWindow>
+#include <QPointer>
 #include <QStack>
 #include <QSystemTrayIcon>
 #include <QVariant>
@@ -18,7 +19,12 @@ namespace Ui
 
 
 class SearchTab;
+class DetailsPanel;
 class FavoritesTab;
+class NavRail;
+class QDockWidget;
+class RailButton;
+class TabSidebar;
 class Profile;
 class DownloadQueue;
 class DownloadsTab;
@@ -64,6 +70,7 @@ class MainWindow : public QMainWindow
 		void utilTagLoader();
 		void utilMd5DatabaseConverter();
 		void changeEvent(QEvent *event) override;
+		void resizeEvent(QResizeEvent *event) override;
 		// Tabs
 		void addTab(const QString &tag = "", bool background = false, bool save = true, SearchTab *source = nullptr, bool preload = true);
 		void addPoolTab(int pool = 0, const QString &site = "", bool background = false, bool save = true, SearchTab *source = nullptr);
@@ -112,6 +119,14 @@ class MainWindow : public QMainWindow
 		void initialLoginsDone();
 
 	private:
+		// 69: new layout
+		void setupWorkspace();
+		void updateWorkspacePage();
+		void goToSearch();
+		void sidebarMenu(SearchTab *tab);
+		QByteArray layoutState();
+
+	private:
 		Profile *m_profile;
 		QList<Favorite> &m_favorites;
 		int m_waitForLogin;
@@ -126,7 +141,7 @@ class MainWindow : public QMainWindow
 		FavoritesTab *m_favoritesTab;
 		DownloadsTab *m_downloadsTab;
 		MonitorsTab *m_monitorsTab;
-		LogTab *m_logTab;
+		LogTab *m_logTab = nullptr;
 		bool m_restore;
 		QList<Tag> m_currentTags;
 		QStack<QJsonObject> m_closedTabs;
@@ -140,6 +155,17 @@ class MainWindow : public QMainWindow
 		QSystemTrayIcon *m_trayIcon;
 		bool m_closeFromTray = false;
 		MonitoringCenter *m_monitoringCenter;
+
+		// 69: new layout
+		bool m_workspace = false;
+		bool m_detailsAutoHidden = false;
+		bool m_detailsForced = false;
+		NavRail *m_rail = nullptr;
+		RailButton *m_railSearch = nullptr, *m_railFavorites = nullptr, *m_railDownloads = nullptr, *m_railMonitors = nullptr, *m_railLog = nullptr;
+		TabSidebar *m_tabSidebar = nullptr;
+		DetailsPanel *m_details = nullptr;
+		QDockWidget *m_tabsDock = nullptr, *m_detailsDock = nullptr;
+		QPointer<SearchTab> m_lastSearchTab;
 };
 
 #endif // MAIN_WINDOW_H

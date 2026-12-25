@@ -1,3 +1,4 @@
+#include "utils/readable-color.h"
 #include "logging.h"
 #include <QCoreApplication>
 #include <QMap>
@@ -63,13 +64,13 @@ QString logToHtml(const QString &msg)
 	QString levelColor = colors[level];
 	if (!levelColor.isEmpty()) {
 		htmlMsg.insert(msg.size(), "</span>");
-		htmlMsg.insert(timeEnd + 1, QString("<span style='color:%1'>").arg(colors[level]));
+		htmlMsg.insert(timeEnd + 1, QString("<span style='color:%1'>").arg(readableColor(colors[level])));
 	}
 
 	// Time color
 	if (timeEnd > 0) {
 		htmlMsg.insert(timeEnd + 1, "</span>");
-		htmlMsg.insert(0, "<span style='color:darkgreen'>");
+		htmlMsg.insert(0, QString("<span style='color:%1'>").arg(readableColor(QStringLiteral("darkgreen"))));
 	}
 
 	// Links color

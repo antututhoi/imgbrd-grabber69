@@ -1,4 +1,6 @@
 #include "fixed-size-grid-layout.h"
+#include <QVariant>
+#include <QVector>
 #include <QWidget>
 
 
@@ -23,6 +25,15 @@ void FixedSizeGridLayout::setFixedWidth(int width)
 {
 	m_fixedWidth = width;
 	invalidate();
+}
+
+
+void FixedSizeGridLayout::setWall(int tileWidth)
+{
+	if (m_wall != tileWidth) {
+		m_wall = tileWidth;
+		invalidate();
+	}
 }
 
 
@@ -102,6 +113,9 @@ int FixedSizeGridLayout::heightForWidth(int width) const
 QSize FixedSizeGridLayout::minimumSize() const
 {
 	QSize size;
+	if (m_wall > 0) {
+		return { 100, 20 };
+	}
 	for (QLayoutItem *item : m_items) {
 		size = size.expandedTo(item->minimumSize());
 	}
@@ -123,8 +137,47 @@ void FixedSizeGridLayout::setGeometry(const QRect &rect)
 }
 
 
+// 69: every picture keeps its shape and goes to the shortest column.
+// The shape comes from the "wallRatio" property (height / width), known before the thumbnail is loaded, so nothing jumps around.
+int FixedSizeGridLayout::doWallLayout(QRect rect, bool testOnly) const
+{
+	const auto margins = contentsMargins();
+	const QRect area = rect.marginsRemoved(margins);
+	const int space = qMax(0, horizontalSpacing());
+	const int columns = qMax(1, (area.width() + space + m_wall / 3) / (m_wall + space));
+	const int width = qMax(20, (area.width() - space * (columns - 1)) / columns);
+
+	QVector<int> heights(columns, 0);
+	for (QLayoutItem *item : m_items) {
+		const QWidget *widget = item->widget();
+		const double ratio = widget != nullptr ? widget->property("wallRatio").toDouble() : 1.0;
+		const int height = qRound(width * (ratio > 0 ? ratio : 1.0));
+
+		int column = 0;
+		for (int i = 1; i < columns; ++i) {
+			if (heights[i] < heights[column]) {
+				column = i;
+			}
+		}
+		if (!testOnly) {
+			item->setGeometry(QRect(area.x() + column * (width + space), area.y() + heights[column], width, height));
+		}
+		heights[column] += height + space;
+	}
+
+	int total = 0;
+	for (int height : heights) {
+		total = qMax(total, height - space);
+	}
+	return qMax(0, total) + margins.top() + margins.bottom();
+}
+
 int FixedSizeGridLayout::doLayout(QRect rect, bool testOnly) const
 {
+	if (m_wall > 0) {
+		return doWallLayout(rect, testOnly);
+	}
+
 	const int fixedWidth = m_fixedWidth / parentWidget()->devicePixelRatio();
 
 	int left, top, right, bottom;

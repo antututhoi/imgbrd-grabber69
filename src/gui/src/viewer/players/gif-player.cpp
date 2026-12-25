@@ -4,6 +4,7 @@
 #include <QSettings>
 #include <QStyle>
 #include "ui_gif-player.h"
+#include "ui/ui-colors.h"
 
 
 GifPlayer::GifPlayer(QSettings *settings, Qt::Alignment alignment, QWidget *parent)
@@ -19,7 +20,7 @@ GifPlayer::GifPlayer(QSettings *settings, Qt::Alignment alignment, QWidget *pare
 	ui->label->setAlignment(alignment);
 
 	if (m_settings->value("Viewer/showGifPlayerControls", true).toBool()) {
-		ui->buttonPlayPause->setIcon(style()->standardIcon(QStyle::SP_MediaPause));
+		ui->buttonPlayPause->setIcon(icon69("pause"));
 		connect(ui->buttonPlayPause, &QToolButton::clicked, this, &GifPlayer::playPause);
 		connect(ui->sliderPosition, &QSlider::valueChanged, this, &GifPlayer::seek);
 	} else {
@@ -80,10 +81,10 @@ void GifPlayer::playPause()
 
 	if (m_movie->state() == QMovie::Running) {
 		m_movie->setPaused(true);
-		ui->buttonPlayPause->setIcon(style()->standardIcon(QStyle::SP_MediaPlay));
+		ui->buttonPlayPause->setIcon(icon69("play"));
 	} else {
 		m_movie->setPaused(false);
-		ui->buttonPlayPause->setIcon(style()->standardIcon(QStyle::SP_MediaPause));
+		ui->buttonPlayPause->setIcon(icon69("pause"));
 	}
 }
 

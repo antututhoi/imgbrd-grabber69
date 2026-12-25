@@ -1,4 +1,5 @@
 #include "tabs/image-preview.h"
+#include <QDesktopServices>
 #include <QDir>
 #include <QEventLoop>
 #include <QFile>
@@ -10,6 +11,7 @@
 #include <QRandomGenerator>
 #include <QSettings>
 #include <QtMath>
+#include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
 #include <QWidget>
@@ -25,6 +27,8 @@
 #include "network/network-reply.h"
 #include "ui/QAffiche.h"
 #include "ui/QBouton.h"
+#include "ui/ui-colors.h"
+#include "ui/wall-tile.h"
 
 
 QMovie *ImagePreview::m_loadingMovie = nullptr;
@@ -34,7 +38,7 @@ ImagePreview::ImagePreview(QSharedPointer<Image> image, QWidget *container, Prof
 {
 	if (m_profile->getSettings()->value("thumbnailSmartSize", true).toBool()) {
 		const qreal upscale = m_profile->getSettings()->value("thumbnailUpscale", 1.0).toDouble();
-		const int imageSize = qFloor(150 * upscale);
+		const int imageSize = isWorkspace(m_profile->getSettings()) ? 360 : qFloor(150 * upscale);
 		m_thumbnailUrl = image->mediaForSize(QSize(imageSize, imageSize), true).url;
 	} else {
 		m_thumbnailUrl = image->url(Image::Size::Thumbnail);
@@ -47,14 +51,52 @@ ImagePreview::ImagePreview(QSharedPointer<Image> image, QWidget *container, Prof
 	layout->setContentsMargins(0, 0, 0, 0);
 	container->setLayout(layout);
 
+	// 69: picture wall
+	if (isWorkspace(profile->getSettings())) {
+		const QSize size = image->size();
+		const QSize thumbSize = image->size(Image::Size::Thumbnail);
+		const QSize shape = size.isEmpty() ? thumbSize : size;
+		container->setProperty("wallRatio", shape.isEmpty() ? 1.25 : qBound(0.45, static_cast<double>(shape.height()) / shape.width(), 2.1));
+
+		m_tile = new WallTile(container);
+		m_tile->setInvertToggle(profile->getSettings()->value("invertToggle", false).toBool());
+		m_tile->setToolTip(image->tooltip());
+		m_tile->setTitle(m_name);
+		m_tile->setCounter(m_counter);
+		m_tile->setMark(image->color());
+		m_tile->setHasBrowser(!image->pageUrl().isEmpty());
+		if (image->isVideo()) {
+			m_tile->setBadge("VIDEO");
+		} else if (!image->isGallery()) {
+			const QString animated = image->isAnimated();
+			m_tile->setBadge(animated.isEmpty() ? QString() : animated.toUpper());
+		}
+		if (!size.isEmpty()) {
+			m_tile->setCaption(QStringLiteral("%1×%2").arg(size.width()).arg(size.height()));
+		}
+		layout->addWidget(m_tile);
+
+		connect(m_tile, &WallTile::clicked, this, &ImagePreview::clicked);
+		connect(m_tile, &WallTile::toggled, this, &ImagePreview::toggled);
+		connect(m_tile, &WallTile::hovered, this, &ImagePreview::hovered);
+		connect(m_tile, &WallTile::downloadRequested, this, &ImagePreview::saveImage);
+		connect(m_tile, &WallTile::pixmapTooSmall, this, &ImagePreview::loadSharper);
+		connect(m_tile, &WallTile::browserRequested, this, [this]() { QDesktopServices::openUrl(m_image->pageUrl()); });
+	}
+
 	container->setContextMenuPolicy(Qt::CustomContextMenu);
 	connect(container, &QWidget::customContextMenuRequested, this, &ImagePreview::customContextMenuRequested);
 }
 
 ImagePreview::~ImagePreview()
 {
-	m_reply->deleteLater();
-	m_reply = nullptr;
+	if (m_reply != nullptr) {
+		m_reply->deleteLater();
+		m_reply = nullptr;
+	}
+	if (m_sharpReply != nullptr) {
+		m_sharpReply->deleteLater();
+	}
 
 	// We don't own the button, but it will likely be deleted soon as well
 	m_bouton = nullptr;
@@ -63,6 +105,10 @@ ImagePreview::~ImagePreview()
 
 void ImagePreview::showLoadingMessage()
 {
+	if (m_tile != nullptr) {
+		return; // the tile has its own placeholder
+	}
+
 	if (m_loadingMovie == nullptr) {
 		auto *loadingMovie = new QMovie(":/images/loading.gif");
 		if (m_loadingMovie == nullptr) {
@@ -102,8 +148,11 @@ void ImagePreview::load()
 void ImagePreview::abort()
 {
 	m_aborted = true;
-	if (m_reply->isRunning()) {
+	if (m_reply != nullptr && m_reply->isRunning()) {
 		m_reply->abort();
+	}
+	if (m_sharpReply != nullptr && m_sharpReply->isRunning()) {
+		m_sharpReply->abort();
 	}
 }
 
@@ -114,12 +163,18 @@ void ImagePreview::setChecked(bool checked)
 	if (m_bouton != nullptr) {
 		m_bouton->setChecked(checked);
 	}
+	if (m_tile != nullptr) {
+		m_tile->setChecked(checked);
+	}
 }
 
 void ImagePreview::setDownloadProgress(qint64 v1, qint64 v2)
 {
 	if (m_bouton != nullptr) {
 		m_bouton->setProgress(v1, v2);
+	}
+	if (m_tile != nullptr) {
+		m_tile->setProgress(v1, v2);
 	}
 }
 
@@ -172,8 +227,69 @@ void ImagePreview::finishedLoadingPreview()
 	finishedLoading();
 }
 
+WallTile *ImagePreview::tile() const
+{ return m_tile; }
+const QSharedPointer<Image> &ImagePreview::image() const
+{ return m_image; }
+
+// The thumbnail is too small for the tile (called only for the tiles which are on the screen)
+void ImagePreview::loadSharper(int width)
+{
+	if (m_aborted || m_image->isGallery() || !m_profile->getSettings()->value("Interface/wallSharp", true).toBool()) {
+		return;
+	}
+	const QUrl url = m_image->mediaForWidth(width);
+	if (url.isEmpty() || (m_sharpReply != nullptr && m_sharpReply->isRunning())) {
+		return;
+	}
+
+	Site *site = m_image->parentSite();
+	NetworkReply *reply = site->get(site->fixUrl(url.toString()), Site::QueryType::Thumbnail, m_image->parentUrl(), "preview");
+	m_sharpReply = reply;
+	connect(reply, &NetworkReply::finished, this, [this, reply, width]() {
+		reply->deleteLater();
+		if (m_aborted || m_tile == nullptr || reply->error() != NetworkReply::NetworkError::NoError) {
+			return;
+		}
+		QPixmap pixmap;
+		pixmap.loadFromData(reply->readAll());
+		if (pixmap.isNull() || pixmap.width() <= m_tile->pixmap().width()) {
+			return;
+		}
+		// Keep only what is needed, a page can have hundreds of pictures
+		const int keep = qMax(480, qRound(width * 1.3));
+		if (pixmap.width() > keep) {
+			pixmap = pixmap.scaledToWidth(keep, Qt::SmoothTransformation);
+		}
+		m_tile->setPixmap(pixmap);
+		emit pixmapChanged();
+	});
+}
+
 void ImagePreview::finishedLoading()
 {
+	if (m_tile != nullptr) {
+		const QPixmap &thumbnail = m_image->previewImage();
+		if (!thumbnail.isNull()) {
+			// Correct the shape if the site did not give the size
+			if (m_image->size().isEmpty()) {
+				const double ratio = qBound(0.45, static_cast<double>(thumbnail.height()) / thumbnail.width(), 2.1);
+				if (qAbs(ratio - m_container->property("wallRatio").toDouble()) > 0.02) {
+					m_container->setProperty("wallRatio", ratio);
+					m_container->updateGeometry();
+				}
+			}
+			m_tile->setPixmap(thumbnail);
+		} else {
+			m_tile->setError(true);
+		}
+		m_tile->setChecked(m_checked);
+		QTimer::singleShot(0, this, &ImagePreview::refreshSaved);
+		emit finished();
+		emit pixmapChanged();
+		return;
+	}
+
 	auto *layout = m_container->layout();
 
 	clearLayout(layout);
@@ -295,11 +411,28 @@ void ImagePreview::customContextMenuRequested()
 	menu->exec(QCursor::pos());
 }
 
+void ImagePreview::refreshSaved()
+{
+	if (m_tile != nullptr && !m_image->isGallery()) {
+		m_tile->setSaved(!getImageAlreadyExists(m_image, m_profile).isEmpty());
+	}
+}
+
+void ImagePreview::saveImage()
+{
+	if (getImageAlreadyExists(m_image, m_profile).isEmpty()) {
+		contextSaveImage();
+	} else {
+		refreshSaved();
+	}
+}
+
 void ImagePreview::contextSaveImage()
 {
 	QStringList already = getImageAlreadyExists(m_image, m_profile);
 	if (!already.isEmpty()) {
 		m_image->remove(already);
+		refreshSaved();
 	} else {
 		QSettings *settings = m_profile->getSettings();
 		const QString fn = settings->value("Save/filename").toString();
@@ -307,6 +440,10 @@ void ImagePreview::contextSaveImage()
 
 		auto *downloader = new ImageDownloader(m_profile, m_image, fn, path, 1, true, true, m_downloadQueue);
 		connect(downloader, &ImageDownloader::downloadProgress, this, &ImagePreview::contextSaveImageProgress);
+		connect(downloader, &ImageDownloader::saved, this, [this]() {
+			setDownloadProgress(0, 0);
+			refreshSaved();
+		});
 		m_downloadQueue->add(DownloadQueue::Manual, downloader);
 	}
 }

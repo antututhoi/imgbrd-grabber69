@@ -7,6 +7,7 @@
 #include <QTime>
 #include <QVideoWidget>
 #include "ui_video-player.h"
+#include "ui/ui-colors.h"
 
 
 VideoPlayer::VideoPlayer(QSettings *settings, QWidget *parent)
@@ -28,7 +29,7 @@ VideoPlayer::VideoPlayer(QSettings *settings, QWidget *parent)
 	if (m_settings->value("Viewer/showVideoPlayerControls", true).toBool()) {
 		// TODO QT6 m_mediaPlayer->setNotifyInterval(50);
 
-		ui->buttonPlayPause->setIcon(style()->standardIcon(QStyle::SP_MediaPause));
+		ui->buttonPlayPause->setIcon(icon69("pause"));
 		connect(m_mediaPlayer, &QMediaPlayer::durationChanged, this, &VideoPlayer::durationChanged);
 		connect(m_mediaPlayer, &QMediaPlayer::positionChanged, this, &VideoPlayer::positionChanged);
 		connect(ui->sliderVolume, &QSlider::valueChanged, [&](int value) {
@@ -86,10 +87,10 @@ void VideoPlayer::playPause()
 {
 	if (m_mediaPlayer->playbackState() == QMediaPlayer::PlayingState) {
 		m_mediaPlayer->pause();
-		ui->buttonPlayPause->setIcon(style()->standardIcon(QStyle::SP_MediaPlay));
+		ui->buttonPlayPause->setIcon(icon69("play"));
 	} else {
 		m_mediaPlayer->play();
-		ui->buttonPlayPause->setIcon(style()->standardIcon(QStyle::SP_MediaPause));
+		ui->buttonPlayPause->setIcon(icon69("pause"));
 	}
 }
 

@@ -10,6 +10,7 @@
 #include <QMimeData>
 #include <QNetworkProxy>
 #include <QShortcut>
+#include <QToolBar>
 #include <QStringList>
 #if (QT_VERSION >= QT_VERSION_CHECK(5, 4, 0))
 	#include <QSysInfo>
@@ -59,7 +60,12 @@
 #include "tags/tag-stylist.h"
 #include "theme-loader.h"
 #include "ui/QAffiche.h"
+#include "ui/details-panel.h"
+#include "ui/nav-rail.h"
 #include "ui/tab-selector.h"
+#include "ui/tab-sidebar.h"
+#include "ui/ui-colors.h"
+#include "ui/wall-tile.h"
 #include "utils/blacklist-fix/blacklist-fix-1.h"
 #include "utils/empty-dirs-fix/empty-dirs-fix-1.h"
 #include "utils/logging.h"
@@ -263,8 +269,27 @@ void MainWindow::init(const QStringList &args, const QMap<QString, QString> &par
 	}
 
 	// Loading last window state, size and position from the settings file
-	restoreGeometry(m_settings->value("geometry").toByteArray());
-	restoreState(m_settings->value("state").toByteArray());
+	const bool hasGeometry = restoreGeometry(m_settings->value("geometry").toByteArray());
+	m_workspace = isWorkspace(m_settings);
+	auto *actionClassic = new QAction(tr("Original layout (after a restart)"), this);
+	actionClassic->setCheckable(true);
+	actionClassic->setChecked(!m_workspace);
+	connect(actionClassic, &QAction::toggled, this, [this](bool checked) {
+		m_settings->setValue("Interface/workspace69", !checked);
+		m_settings->sync();
+		QMessageBox::information(this, tr("Layout"), tr("Close and open Grabber again to see the other layout."));
+	});
+	if (m_workspace) {
+		if (!hasGeometry) {
+			const QSize screen = this->screen()->availableSize();
+			resize(qMin(1360, screen.width() - 40), qMin(840, screen.height() - 60));
+		}
+		setupWorkspace();
+	} else {
+		restoreState(m_settings->value("state").toByteArray());
+	}
+	ui->menuView->addSeparator();
+	ui->menuView->addAction(actionClassic);
 
 	// Download queue
 	const int maxConcurrency = qMax(1, qMin(m_settings->value("Save/simultaneous").toInt(), 10));
@@ -318,16 +343,21 @@ void MainWindow::init(const QStringList &args, const QMap<QString, QString> &par
 	auto *layout = new QHBoxLayout(cornerWidget);
 	layout->setContentsMargins(0, 0, 6, 0);
 	layout->setSpacing(0);
-	ui->tabWidget->setCornerWidget(cornerWidget);
+	if (m_workspace) {
+		cornerWidget->hide(); // replaced by the tab list
+		connect(m_favoritesTab, &SearchTab::imageHovered, m_details, &DetailsPanel::hoverImage);
+	} else {
+		ui->tabWidget->setCornerWidget(cornerWidget);
+	}
 
 	// Last tab button
-	auto *lastTab = new QPushButton(QIcon(":/images/back.png"), "", this);
+	auto *lastTab = new QPushButton(icon69("left", uiColors().dim), "", this);
 		lastTab->setFlat(true);
 		lastTab->resize(QSize(15, 12));
 		layout->addWidget(lastTab);
 
 	// Add tab button
-	auto *add = new QPushButton(QIcon(":/images/add.png"), "", this);
+	auto *add = new QPushButton(icon69("plus", uiColors().dim), "", this);
 		add->setFlat(true);
 		add->resize(QSize(12, 12));
 		connect(add, SIGNAL(clicked()), this, SLOT(addTab()));
@@ -446,6 +476,219 @@ void MainWindow::initialLoginsDone()
 	m_monitoringCenter->start();
 }
 
+// 69: new layout -------------------------------------------------------------------------------------
+// Icon bar | list of tabs + destination | pictures | details
+
+void MainWindow::setupWorkspace()
+{
+	ui->tabWidget->tabBar()->hide();
+	ui->tabWidget->setDocumentMode(true);
+
+	// Icon bar
+	m_rail = new NavRail(this);
+	auto *railBar = new QToolBar(tr("Side bar"), this);
+	railBar->setObjectName("railBar");
+	railBar->setMovable(false);
+	railBar->setFloatable(false);
+	railBar->toggleViewAction()->setVisible(false);
+	railBar->addWidget(m_rail);
+	addToolBar(Qt::LeftToolBarArea, railBar);
+
+	auto showPage = [this](QWidget *page) {
+		if (page != nullptr) {
+			ui->tabWidget->setCurrentWidget(page);
+		}
+		updateWorkspacePage();
+	};
+	m_railSearch = m_rail->addButton("search", tr("Search"), true);
+	connect(m_railSearch, &RailButton::clicked, this, &MainWindow::goToSearch);
+	m_railFavorites = m_rail->addButton("star", tr("Favorites"), true);
+	connect(m_railFavorites, &RailButton::clicked, this, [this, showPage]() { showPage(m_favoritesTab); });
+	m_railDownloads = m_rail->addButton("download", tr("Downloads"), true);
+	connect(m_railDownloads, &RailButton::clicked, this, [this, showPage]() { showPage(m_downloadsTab); });
+	m_railMonitors = m_rail->addButton("bell", tr("Monitors"), true);
+	connect(m_railMonitors, &RailButton::clicked, this, [this, showPage]() { showPage(m_monitorsTab); });
+	if (m_logTab != nullptr) {
+		m_railLog = m_rail->addButton("log", tr("Log"), true);
+		connect(m_railLog, &RailButton::clicked, this, [this, showPage]() { showPage(m_logTab); });
+	}
+	m_rail->addStretch();
+	auto *railFolder = m_rail->addButton("folder", tr("Folder"), false);
+	railFolder->setToolTip(tr("Open destination folder"));
+	connect(railFolder, &RailButton::clicked, this, &MainWindow::saveFolder);
+	auto *railPanels = m_rail->addButton("panels", tr("Panels"), false);
+	railPanels->setToolTip(tr("Show or hide panels"));
+	connect(railPanels, &RailButton::clicked, this, [this, railPanels]() {
+		QMenu menu(this);
+		for (QDockWidget *dock : { m_tabsDock, m_detailsDock, ui->dockOptions, ui->dock_favorites, ui->dock_kfl, ui->dock_wiki, ui->dock_internet }) {
+			menu.addAction(dock->toggleViewAction());
+		}
+		menu.exec(railPanels->mapToGlobal(QPoint(railPanels->width(), railPanels->height() - menu.sizeHint().height())));
+		railPanels->clearHover();
+	});
+	auto *railOptions = m_rail->addButton("gear", tr("Options"), false);
+	connect(railOptions, &RailButton::clicked, this, &MainWindow::options);
+
+	// Panels
+	auto addPanel = [this](const QString &name, const QString &title, QWidget *widget, Qt::DockWidgetArea area) {
+		auto *dock = new QDockWidget(title, this);
+		dock->setObjectName(name);
+		dock->setTitleBarWidget(new QWidget(dock));
+		dock->setWidget(widget);
+		addDockWidget(area, dock);
+		return dock;
+	};
+	m_tabSidebar = new TabSidebar(ui->tabWidget, this);
+	m_tabsDock = addPanel("dockTabs69", tr("Tab list"), m_tabSidebar, Qt::LeftDockWidgetArea);
+	connect(m_tabSidebar, &TabSidebar::newTab, this, [this]() { addTab(); });
+	connect(m_tabSidebar, &TabSidebar::contextMenu, this, &MainWindow::sidebarMenu);
+	connect(m_tabSidebar, &TabSidebar::moved, this, &MainWindow::updateTabs);
+
+	m_details = new DetailsPanel(m_profile, this);
+	m_detailsDock = addPanel("dockDetails69", tr("Details"), m_details, Qt::RightDockWidgetArea);
+	connect(m_details, &DetailsPanel::open, this, &MainWindow::loadTagNoTab);
+	connect(m_details, &DetailsPanel::openInNewTab, this, &MainWindow::loadTagTab);
+	connect(this, &MainWindow::tabChanged, m_details, &DetailsPanel::tabChanged);
+	connect(m_detailsDock, &QDockWidget::visibilityChanged, this, [](bool visible) { WallTile::setTooltipsEnabled(!visible); });
+
+	// The other panels open next to the details
+	for (QDockWidget *dock : { ui->dock_internet, ui->dock_wiki, ui->dock_kfl, ui->dock_favorites }) {
+		addDockWidget(Qt::RightDockWidgetArea, dock);
+		tabifyDockWidget(m_detailsDock, dock);
+		dock->hide();
+	}
+	m_detailsDock->raise();
+	addDockWidget(Qt::LeftDockWidgetArea, ui->dockOptions);
+	splitDockWidget(m_tabsDock, ui->dockOptions, Qt::Vertical);
+
+	QAction *before = ui->menuView->actions().isEmpty() ? nullptr : ui->menuView->actions().first();
+	ui->menuView->insertAction(before, m_tabsDock->toggleViewAction());
+	ui->menuView->insertAction(before, m_detailsDock->toggleViewAction());
+
+	if (!restoreState(m_settings->value("state69").toByteArray(), 69)) {
+		resizeDocks({ m_tabsDock, m_detailsDock }, { 235, 285 }, Qt::Horizontal);
+		resizeDocks({ m_tabsDock, ui->dockOptions }, { 600, 130 }, Qt::Vertical);
+	}
+
+	// Opened by hand in a small window: keep it
+	connect(m_detailsDock->toggleViewAction(), &QAction::triggered, this, [this](bool visible) {
+		m_detailsForced = visible && width() < 1050;
+		m_detailsAutoHidden = false;
+	});
+
+	// The destination only takes the height it needs, the rest is for the tabs
+	QTimer::singleShot(0, this, [this]() {
+		ui->dockSettingsContents->setMaximumHeight(ui->dockSettingsContents->sizeHint().height() + 6);
+	});
+	ui->tabWidget->setMinimumWidth(400);
+	updateWorkspacePage();
+}
+
+// The details are only useful with pictures
+void MainWindow::updateWorkspacePage()
+{
+	if (!m_workspace || m_rail == nullptr) {
+		return;
+	}
+
+	QWidget *page = ui->tabWidget->currentWidget();
+	const bool pictures = page == nullptr || qobject_cast<SearchTab*>(page) != nullptr;
+	const bool narrow = width() < 1050;
+	if (!narrow) {
+		m_detailsForced = false;
+	}
+	const bool room = pictures && (!narrow || m_detailsForced);
+	if (!room && !m_detailsDock->isHidden()) {
+		m_detailsAutoHidden = true;
+		m_detailsDock->hide();
+	} else if (room && m_detailsAutoHidden) {
+		m_detailsAutoHidden = false;
+		m_detailsDock->show();
+	}
+
+	RailButton *button = m_railSearch;
+	if (qobject_cast<FavoritesTab*>(page) != nullptr) {
+		button = m_railFavorites;
+	} else if (qobject_cast<DownloadsTab*>(page) != nullptr) {
+		button = m_railDownloads;
+	} else if (qobject_cast<MonitorsTab*>(page) != nullptr) {
+		button = m_railMonitors;
+	} else if (qobject_cast<LogTab*>(page) != nullptr) {
+		button = m_railLog;
+	}
+	m_rail->setCurrent(button);
+}
+
+void MainWindow::resizeEvent(QResizeEvent *event)
+{
+	QMainWindow::resizeEvent(event);
+	if (m_workspace && isVisible()) {
+		QTimer::singleShot(0, this, &MainWindow::updateWorkspacePage);
+	}
+}
+
+QByteArray MainWindow::layoutState()
+{
+	if (m_detailsAutoHidden) {
+		m_detailsAutoHidden = false;
+		m_detailsDock->show();
+	}
+	return saveState(69);
+}
+
+void MainWindow::goToSearch()
+{
+	auto *current = qobject_cast<SearchTab*>(ui->tabWidget->currentWidget());
+	if (current != nullptr && m_tabs.contains(current)) {
+		current->focusSearch();
+	} else if (m_lastSearchTab != nullptr && m_tabs.contains(m_lastSearchTab)) {
+		ui->tabWidget->setCurrentWidget(m_lastSearchTab);
+	} else if (!m_tabs.isEmpty()) {
+		ui->tabWidget->setCurrentWidget(m_tabs.first());
+	} else {
+		addTab();
+	}
+	updateWorkspacePage();
+}
+
+void MainWindow::sidebarMenu(SearchTab *tab)
+{
+	const QColor color = uiColors().text;
+	QMenu menu(this);
+	menu.addAction(icon69("lock", color), tab->isLocked() ? tr("Unlock tab") : tr("Lock tab"), this, [this, tab]() {
+		tab->setLocked(!tab->isLocked());
+		updateTabTitle(tab);
+		m_tabSidebar->refresh();
+		updateTabs();
+	});
+	QAction *close = menu.addAction(icon69("close", color), tr("Close tab"), this, [tab]() { tab->close(); });
+	close->setEnabled(!tab->isLocked());
+	QAction *closeOthers = menu.addAction(tr("Close the other tabs"), this, [this, tab]() {
+		int count = 0;
+		for (SearchTab *other : qAsConst(m_tabs)) {
+			count += other != tab && !other->isLocked() ? 1 : 0;
+		}
+		if (QMessageBox::question(this, tr("Close tabs"), tr("Close %n other tab(s)?", "", count), QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
+			return;
+		}
+		ui->tabWidget->setCurrentWidget(tab);
+		const QList<SearchTab*> tabs = m_tabs;
+		for (SearchTab *other : tabs) {
+			if (other != tab && !other->isLocked()) {
+				other->close();
+			}
+		}
+	});
+	closeOthers->setEnabled(m_tabs.count() > 1);
+	menu.addSeparator();
+	menu.addAction(icon69("plus", color), tr("New tab"), this, [this]() { addTab(); });
+	menu.addAction(tr("Add many tabs..."), this, &MainWindow::addTabs);
+	menu.addAction(ui->actionRestoreLastClosedTab);
+	menu.exec(QCursor::pos());
+}
+
+// ----------------------------------------------------------------------------------------------------
+
 MainWindow::~MainWindow()
 {
 	delete ui;
@@ -539,8 +782,12 @@ void MainWindow::addSearchTab(SearchTab *w, bool background, bool save, SearchTa
 	m_tabs.append(w);
 
 	m_tabSelector->updateCounter();
+	if (m_workspace) {
+		m_tabSidebar->addTab(w);
+		connect(w, &SearchTab::imageHovered, m_details, &DetailsPanel::hoverImage);
+	}
 
-	auto *closeTab = new QPushButton(QIcon(":/images/close.png"), "", this);
+	auto *closeTab = new QPushButton(icon69("close", uiColors().dim), "", this);
 		closeTab->setFlat(true);
 		closeTab->resize(QSize(8, 8));
 		connect(closeTab, &QPushButton::clicked, w, &SearchTab::close);
@@ -568,6 +815,18 @@ void MainWindow::addTabs()
 
 bool MainWindow::saveTabs(const QString &filename)
 {
+	// 69: keep the order shown on the screen
+	QList<SearchTab*> ordered;
+	for (int i = 0; i < ui->tabWidget->count(); ++i) {
+		auto *tab = qobject_cast<SearchTab*>(ui->tabWidget->widget(i));
+		if (tab != nullptr && m_tabs.contains(tab)) {
+			ordered.append(tab);
+		}
+	}
+	if (ordered.count() == m_tabs.count()) {
+		m_tabs = ordered;
+	}
+
 	return TabsLoader::save(filename, m_tabs, ui->tabWidget->currentWidget());
 }
 bool MainWindow::loadTabs(const QString &filename)
@@ -630,7 +889,25 @@ void MainWindow::tabClosed(SearchTab *tab)
 
 	ui->actionRestoreLastClosedTab->setEnabled(true);
 
+	// 69: go to the next search tab, not to "Favorites" or "Log"
+	if (m_loaded && ui->tabWidget->currentWidget() == tab && m_tabs.count() > 1) {
+		const int index = ui->tabWidget->indexOf(tab);
+		for (int distance = 1; distance < ui->tabWidget->count(); ++distance) {
+			auto *before = qobject_cast<SearchTab*>(ui->tabWidget->widget(index - distance));
+			auto *after = qobject_cast<SearchTab*>(ui->tabWidget->widget(index + distance));
+			SearchTab *next = after != nullptr && m_tabs.contains(after) ? after : (before != nullptr && m_tabs.contains(before) ? before : nullptr);
+			if (next != nullptr) {
+				ui->tabWidget->setCurrentWidget(next);
+				break;
+			}
+		}
+	}
+
 	m_tabs.removeAll(tab);
+	m_tabsWaitingForPreload.removeAll(tab);
+	if (m_currentTab == tab) {
+		m_currentTab = nullptr;
+	}
 	m_tabSelector->updateCounter();
 }
 void MainWindow::restoreLastClosedTab()
@@ -649,6 +926,7 @@ void MainWindow::currentTabChanged(int tab)
 {
 	Q_UNUSED(tab)
 
+	updateWorkspacePage();
 	if (!m_loaded) {
 		return;
 	}
@@ -681,6 +959,9 @@ void MainWindow::setCurrentTab(QWidget *widget)
 			emit tabChanged(searchTab);
 		}
 		m_currentTab = searchTab;
+		if (m_tabs.contains(searchTab)) {
+			m_lastSearchTab = searchTab;
+		}
 
 		Analytics::getInstance().sendScreenView(searchTab->screenName());
 	}
@@ -730,7 +1011,9 @@ void MainWindow::openSettingsFolder()
 }
 void MainWindow::pruneSources()
 {
-	m_currentTab->pruneSources();
+	if (m_currentTab != nullptr) {
+		m_currentTab->pruneSources();
+	}
 }
 
 
@@ -810,7 +1093,7 @@ void MainWindow::closeEvent(QCloseEvent *event)
 	log(QStringLiteral("Saving..."), Logger::Debug);
 		m_downloadsTab->saveLinkList(m_profile->getPath() + "/restore.igl");
 		saveTabs(m_profile->getPath() + "/tabs.json");
-		m_settings->setValue("state", saveState());
+		m_settings->setValue(m_workspace ? "state69" : "state", m_workspace ? layoutState() : saveState());
 		m_settings->setValue("geometry", saveGeometry());
 		m_settings->setValue("crashed", false);
 		m_settings->sync();
@@ -970,10 +1253,14 @@ void MainWindow::loadTag(const QString &tag, bool newTab, bool background, bool 
 		return;
 	}
 
+	// 69: the order of m_tabs is not the order of the tab bar, so use the tab itself (the wrong tab could change)
+	auto *current = qobject_cast<SearchTab*>(ui->tabWidget->currentWidget());
 	if (newTab || m_tabs.isEmpty()) {
 		addTab(tag, background, save, source);
-	} else if (m_tabs.count() > 0 && ui->tabWidget->currentIndex() < m_tabs.count()) {
-		m_tabs[ui->tabWidget->currentIndex()]->setTags(tag);
+	} else if (current != nullptr && m_tabs.contains(current)) {
+		current->setTags(tag);
+	} else {
+		addTab(tag, false, save, source);
 	}
 }
 void MainWindow::loadTagTab(const QString &tag)

@@ -3,6 +3,7 @@
 #include <QRegularExpression>
 #include <QSettings>
 #include "models/profile.h"
+#include "utils/readable-color.h"
 
 
 SearchSyntaxHighlighter::SearchSyntaxHighlighter(bool full, QTextDocument *parent, Profile *profile)
@@ -12,45 +13,45 @@ SearchSyntaxHighlighter::SearchSyntaxHighlighter(bool full, QTextDocument *paren
 
 	// Or format "~tag"
 	rule.pattern = QRegularExpression("(?: |^)~([^ ]+)(?: |$)");
-	rule.format.setForeground(Qt::green);
+	rule.format.setForeground(readableColor(QColor(Qt::green)));
 	highlightingRules.append(rule);
 
 	// Exclusion format "-tag"
 	rule.pattern = QRegularExpression("(?: |^)-([^ ]+)(?: |$)");
-	rule.format.setForeground(Qt::red);
+	rule.format.setForeground(readableColor(QColor(Qt::red)));
 	highlightingRules.append(rule);
 
 	if (!full) {
 		// Meta other format "unknown_meta:value"
 		rule.pattern = QRegularExpression("(?: |^)([^:]+):([^: ][^ ]*)?(?: |$)");
-		rule.format.setForeground(Qt::red);
+		rule.format.setForeground(readableColor(QColor(Qt::red)));
 		highlightingRules.append(rule);
 	} else {
 		// MD5 format "qdrg15sdfgs1d2f1gs3dfg"
 		rule.pattern = QRegularExpression("(?: |^)([0-9A-F]{32})(?: |$)", QRegularExpression::CaseInsensitiveOption);
-		rule.format.setForeground(Qt::darkMagenta);
+		rule.format.setForeground(readableColor(QColor(Qt::darkMagenta)));
 		highlightingRules.append(rule);
 
 		// URL format "http://..."
 		rule.pattern = QRegularExpression("(?: |^)(https?://[^\\s/$.?#].[^\\s]*)(?: |$)");
-		rule.format.setForeground(Qt::blue);
+		rule.format.setForeground(readableColor(QColor(Qt::blue)));
 		highlightingRules.append(rule);
 	}
 
 	// Meta format "meta:value"
 	rule.pattern = QRegularExpression("(?: |^)(user|fav|md5|pool|rating|source|status|approver|unlocked|sub|id|width|height|score|mpixels|filesize|filetype|date|gentags|arttags|chartags|copytags|status|status|approver|order|parent|sort|grabber):([^: ][^ ]*)?(?: |$)", QRegularExpression::CaseInsensitiveOption);
-	rule.format.setForeground(QColor(165, 42, 42)); // brown
+	rule.format.setForeground(readableColor(QColor(165, 42, 42))); // brown
 	highlightingRules.append(rule);
 
 	if (m_profile != nullptr) {
 		// Favorites format "favorited_tag"
-		rule.format.setForeground(QColor(profile->getSettings()->value("Coloring/Colors/favorites", "#ffaaff").toString()));
+		rule.format.setForeground(readableColor(QColor(profile->getSettings()->value("Coloring/Colors/favorites", "#ffaaff").toString())));
 		rule.format.setFont(m_profile->getSettings()->value("Coloring/Fonts/favorites").toString());
 		highlightingRules.append(rule);
 		m_favoritesRule = &highlightingRules.last();
 
 		// Favorites format "kfl_tag"
-		rule.format.setForeground(QColor(profile->getSettings()->value("Coloring/Colors/keptForLater", "#aaaa00").toString()));
+		rule.format.setForeground(readableColor(QColor(profile->getSettings()->value("Coloring/Colors/keptForLater", "#aaaa00").toString())));
 		rule.format.setFont(m_profile->getSettings()->value("Coloring/Fonts/keptForLater").toString());
 		highlightingRules.append(rule);
 		m_kflRule = &highlightingRules.last();

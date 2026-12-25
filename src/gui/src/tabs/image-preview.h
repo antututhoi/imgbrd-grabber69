@@ -19,6 +19,7 @@ class QBouton;
 class QMenu;
 class QMovie;
 class QWidget;
+class WallTile;
 
 class ImagePreview : public QObject
 {
@@ -34,12 +35,19 @@ class ImagePreview : public QObject
 		void abort();
 		void setChecked(bool checked);
 		void setDownloadProgress(qint64 v1, qint64 v2);
+		void saveImage(); // 69: download unless we already have it
+		void refreshSaved();
 
 	protected:
 		void showLoadingMessage();
 		void finishedLoading();
 
+	public:
+		WallTile *tile() const;
+		const QSharedPointer<Image> &image() const;
+
 	protected slots:
+		void loadSharper(int width);
 		void finishedLoadingPreview();
 		void customContextMenuRequested();
 		void contextSaveImage();
@@ -51,6 +59,8 @@ class ImagePreview : public QObject
 		void finished();
 		void clicked();
 		void toggled(bool toggle, bool range);
+		void hovered();
+		void pixmapChanged();
 
 	private:
 		QSharedPointer<Image> m_image;
@@ -63,6 +73,8 @@ class ImagePreview : public QObject
 		NetworkReply *m_reply = nullptr;
 		bool m_aborted = false;
 		bool m_checked = false;
+		QPointer<WallTile> m_tile;
+		QPointer<NetworkReply> m_sharpReply;
 
 		QUrl m_thumbnailUrl;
 		QString m_name;

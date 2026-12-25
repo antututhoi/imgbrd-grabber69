@@ -202,12 +202,21 @@ jobs:
           }
           New-Item -ItemType Directory -Force run | Out-Null
           7z x Grabber_x64.zip -orun -y | Out-Null
-          Set-Content run/settings.ini "[General]`r`ntheme=69 AMOLED`r`nfirstload=false`r`n"
+          Set-Content run/settings.ini "[General]`r`ntheme=69 AMOLED`r`nfirstload=false`r`ncrashed=false`r`nsites=safebooru.org`r`nlimit=30`r`nsend_usage_data=false`r`ncheck_for_updates=-1`r`n[Coloring]`r`nColors\generals=#000000`r`n"
+          Set-Content run/tabs.json '{"version":2,"current":0,"tabs":[{"type":"tag","tags":["landscape","no_humans"],"page":1,"perpage":30,"columns":1,"sites":["safebooru.org"],"postFiltering":[],"mergeResults":false,"isLocked":false,"lastUrls":{}},{"type":"tag","tags":["cat","no_humans"],"page":1,"perpage":30,"columns":1,"sites":["safebooru.org"],"postFiltering":[],"mergeResults":false,"isLocked":true,"lastUrls":{}}]}'
           $p = Start-Process -FilePath run/Grabber.exe -WorkingDirectory run -PassThru
-          Start-Sleep -Seconds 15
+          Start-Sleep -Seconds 25
           Write-Output ("windows: " + [W]::Titles())
           $main = [W]::Find("Grabber")
+          [void][W]::MoveWindow($main, 0, 0, 1024, 728, $true); Start-Sleep -Seconds 2
           Shot "main" $main
+          [void][W]::MoveWindow($main, -200, 0, 1224, 728, $true); Start-Sleep -Seconds 1
+          [void][W]::SetCursorPos(330, 330); Start-Sleep -Seconds 2
+          Shot "main-wide" $null
+          ClickClient $main 400 330; Start-Sleep -Seconds 5
+          Shot "viewer" $null
+          [System.Windows.Forms.SendKeys]::SendWait("{ESC}"); Start-Sleep -Seconds 1
+          Get-Content run/main.log -Tail 25 -ErrorAction SilentlyContinue
           $start = [W]::Find("Start")
           if ($start -ne [IntPtr]::Zero) { Shot "start-window" $start; [void][W]::SetForegroundWindow($start); [System.Windows.Forms.SendKeys]::SendWait("{ESC}"); Start-Sleep -Seconds 2 }
           [void][W]::SetForegroundWindow($main); Start-Sleep -Milliseconds 500

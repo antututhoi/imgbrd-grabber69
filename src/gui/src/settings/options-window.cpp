@@ -1,3 +1,4 @@
+#include "utils/readable-color.h"
 #include "settings/options-window.h"
 #include <QButtonGroup>
 #include <QColorDialog>
@@ -156,7 +157,7 @@ OptionsWindow::OptionsWindow(Profile *profile, ThemeLoader *themeLoader, QWidget
 		m_ffmpegVersion = ffmpegVersion.result();
 		ui->labelConversionFFmpegVersion->setText(m_ffmpegVersion.isEmpty() ? tr("FFmpeg not found") : m_ffmpegVersion);
 		if (m_ffmpegVersion.isEmpty()) {
-			ui->labelConversionFFmpegVersion->setStyleSheet("color: red");
+			ui->labelConversionFFmpegVersion->setStyleSheet("color: " + readableColor(QStringLiteral("red")));
 		}
 		for (const auto &pair : m_imageConversion) {
 			disableItem(pair.backend, 1, "", !m_ffmpegVersion.isEmpty());
@@ -173,7 +174,7 @@ OptionsWindow::OptionsWindow(Profile *profile, ThemeLoader *themeLoader, QWidget
 		m_imageMagickVersion = imageMagickVersion.result();
 		ui->labelConversionImageMagickVersion->setText(m_imageMagickVersion.isEmpty() ? tr("ImageMagick not found") : m_imageMagickVersion);
 		if (m_imageMagickVersion.isEmpty()) {
-			ui->labelConversionImageMagickVersion->setStyleSheet("color: red");
+			ui->labelConversionImageMagickVersion->setStyleSheet("color: " + readableColor(QStringLiteral("red")));
 		}
 		for (const auto &pair : m_imageConversion) {
 			disableItem(pair.backend, 0, "", !m_imageMagickVersion.isEmpty());
@@ -247,7 +248,7 @@ OptionsWindow::OptionsWindow(Profile *profile, ThemeLoader *themeLoader, QWidget
 		const QString &version = future.result();
 		ui->labelMetadataExiftoolVersion->setText(version.isEmpty() ? tr("exiftool not found") : version);
 		if (version.isEmpty()) {
-			ui->labelMetadataExiftoolVersion->setStyleSheet("color: red");
+			ui->labelMetadataExiftoolVersion->setStyleSheet("color: " + readableColor(QStringLiteral("red")));
 		}
 	});
 	watcher->setFuture(future);
@@ -1229,9 +1230,9 @@ void OptionsWindow::setColor(QLineEdit *lineEdit, bool button)
 
 	if (color.isValid()) {
 		lineEdit->setText(button ? color.name() : text);
-		lineEdit->setStyleSheet("color:" + color.name());
+		lineEdit->setStyleSheet("color:" + readableColor(color).name());
 	} else if (!button) {
-		lineEdit->setStyleSheet("color:#000000");
+		lineEdit->setStyleSheet("");
 	}
 }
 

@@ -19,6 +19,7 @@ class FixedSizeGridLayout : public QLayout
 		~FixedSizeGridLayout() override;
 
 		void setFixedWidth(int width);
+		void setWall(int tileWidth); // 69: picture wall (columns without gaps); 0 = normal grid
 
 		void addItem(QLayoutItem *item) override;
 		void insertItem(int index, QLayoutItem *item);
@@ -38,12 +39,14 @@ class FixedSizeGridLayout : public QLayout
 
 	private:
 		int doLayout(QRect rect, bool testOnly) const;
+		int doWallLayout(QRect rect, bool testOnly) const;
 		int smartSpacing(QStyle::PixelMetric pm) const;
 		int widgetSpacing(int spacing, QWidget *widget, Qt::Orientation orientation) const;
 
 		int m_hSpace;
 		int m_vSpace;
 		int m_fixedWidth;
+		int m_wall = 0;
 		QList<QLayoutItem*> m_items;
 };
 

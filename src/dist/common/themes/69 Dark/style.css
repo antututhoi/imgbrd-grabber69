@@ -168,3 +168,26 @@ QSplitter::handle:hover { background-color: @tonal@; }
 QSizeGrip { width: 12px; height: 12px; }
 QCalendarWidget QWidget { alternate-background-color: @surf@; }
 QCalendarWidget QToolButton { color: @text@; }
+
+/* ---------- 69 layout: icon bar, tab list, details, picture wall ---------- */
+QToolBar#railBar { background: @bg@; border: none; padding: 0; margin: 0; spacing: 0; }
+QDockWidget { titlebar-close-icon: url(@gen@/close.svg); titlebar-normal-icon: url(@gen@/float.svg); }
+QLabel#panelTitle { font-size: 12.5pt; font-weight: 700; color: @text@; }
+QLabel#panelCount { color: @ontonal@; background-color: @tonal@; border-radius: 9px; padding: 1px 8px; font-size: 8.5pt; font-weight: 600; max-height: 18px; }
+QLabel#panelInfo { color: @dim@; }
+QPushButton#sidebarAdd { background-color: @tonal@; border-radius: 13px; min-width: 20px; min-height: 20px; padding: 3px; }
+QPushButton#sidebarAdd:hover { background-color: @tonal_hover@; }
+QLineEdit#sidebarFilter { background-color: @surf@; border: 1px solid transparent; border-radius: 15px; padding: 5px 12px; }
+QLineEdit#sidebarFilter:focus { border: 1px solid @accent@; }
+QListWidget#tabList { background: transparent; border: none; padding: 0; border-radius: 0; }
+QListWidget#tabList::item, QListWidget#tabList::item:hover, QListWidget#tabList::item:selected { background: transparent; border: none; padding: 0; }
+QPushButton#segment { background-color: @surf@; color: @dim@; border-radius: 14px; padding: 5px 8px; }
+QPushButton#segment:hover { background-color: @surf2@; color: @text@; }
+QPushButton#segment:checked { background-color: @tonal@; color: @ontonal@; }
+QPushButton#mainAction, QPushButton#selectionMain { background-color: @accent@; color: @onaccent@; }
+QPushButton#mainAction:hover, QPushButton#selectionMain:hover { background-color: @accent_hover@; }
+QScrollArea#detailsScroll, QWidget#detailsContent { background: transparent; }
+QFrame#selectionBar { background-color: @surf2@; border: 1px solid @outline2@; border-radius: 18px; }
+QFrame#selectionBar QPushButton#selectionButton { background-color: transparent; color: @text@; }
+QFrame#selectionBar QPushButton#selectionButton:hover { background-color: @tonal@; }
+QLabel#selectionLabel { font-weight: 700; }

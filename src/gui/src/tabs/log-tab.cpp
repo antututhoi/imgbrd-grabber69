@@ -15,6 +15,7 @@ LogTab::LogTab(QWidget *parent)
 	: QWidget(parent), ui(new Ui::LogTab)
 {
 	ui->setupUi(this);
+	ui->labelLog->setLineWrapMode(QPlainTextEdit::WidgetWidth); // 69: long lines were cut on the left
 
 	// Load already written log
 	QFile logFile(Logger::getInstance().logFile());

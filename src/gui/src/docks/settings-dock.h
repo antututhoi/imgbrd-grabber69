@@ -37,6 +37,7 @@ class SettingsDock : public Dock
 		void updateCompleters();
 
 	private:
+		void refreshIcons();
 		Ui::SettingsDock *ui;
 		Profile *m_profile;
 		QSettings *m_settings;

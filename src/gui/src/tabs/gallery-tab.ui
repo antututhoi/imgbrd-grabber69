@@ -154,7 +154,7 @@
       <bool>true</bool>
      </property>
      <property name="styleSheet">
-      <string notr="true">#widgetPlus { border: 1px solid #bbb; border-radius: 5px; }</string>
+      <string notr="true">#widgetPlus { border: 1px solid palette(mid); border-radius: 14px; }</string>
      </property>
      <layout class="QGridLayout" name="layoutPlus">
       <item row="0" column="1">

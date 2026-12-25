@@ -6,16 +6,19 @@
 #include <QFileDialog>
 #include <QSettings>
 #include <QString>
+#include <QTimer>
 #include <ui_settings-dock.h>
 #include "filename/filename.h"
 #include "functions.h"
 #include "models/profile.h"
+#include "ui/ui-colors.h"
 
 
 SettingsDock::SettingsDock(Profile *profile, QWidget *parent)
 	: Dock(parent), ui(new Ui::SettingsDock), m_profile(profile), m_settings(profile->getSettings())
 {
 	ui->setupUi(this);
+	refreshIcons();
 
 	reset();
 
@@ -32,10 +35,24 @@ SettingsDock::~SettingsDock()
 	delete ui;
 }
 
+// 69: the "..." did not fit in the button
+void SettingsDock::refreshIcons()
+{
+	ui->buttonFolder->setText(QString());
+	ui->buttonFolder->setIcon(icon69("folder"));
+	ui->buttonFolder->setIconSize(QSize(18, 18));
+	ui->buttonFolder->setMinimumWidth(34);
+	ui->buttonFolder->setMaximumWidth(34);
+	ui->buttonFolder->setToolTip(tr("Choose a save folder"));
+}
+
 void SettingsDock::changeEvent(QEvent *event)
 {
 	if (event->type() == QEvent::LanguageChange) {
 		ui->retranslateUi(this);
+	}
+	if (event->type() == QEvent::LanguageChange || event->type() == QEvent::StyleChange) {
+		QTimer::singleShot(0, this, &SettingsDock::refreshIcons);
 	}
 
 	QWidget::changeEvent(event);
