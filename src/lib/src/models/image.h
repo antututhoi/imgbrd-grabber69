@@ -143,31 +143,31 @@ class Image : public QObject, public Downloadable
 		void urlChanged(const QUrl &before, const QUrl &after);
 
 	private:
-		Profile *m_profile;
+		Profile *m_profile = nullptr;
 		QPointer<Page> m_parent; // 69: a liked picture can live longer than its page
 		QUrl m_url;
 		QString m_extension;
 		QUrl m_pageUrl;
 		QUrl m_parentUrl;
-		QSettings *m_settings;
-		Site *m_parentSite;
+		QSettings *m_settings = nullptr;
+		Site *m_parentSite = nullptr;
 		bool m_loadingDetails = false;
 		bool m_loadedDetails = false;
 		bool m_detailsParsWarnAsErr = false;
 
 		// Shared
 		// - Technical
-		int m_position;
+		int m_position = 0;
 		QStringList m_search;
 		// - Data
 		QVariantMap m_identity;
-		qulonglong m_id;
+		qulonglong m_id = 0;
 		QVariantMap m_data;
 		bool m_isGallery = false;
 
 		// Image
 		// - Technical
-		ExtensionRotator *m_extensionRotator;
+		ExtensionRotator *m_extensionRotator = nullptr;
 		NetworkReply *m_loadDetails = nullptr;
 		// - Data
 		QString mutable m_md5;
@@ -180,7 +180,7 @@ class Image : public QObject, public Downloadable
 
 		// Gallery
 		// - Data
-		int m_galleryCount;
+		int m_galleryCount = -1;
 		QString m_name;
 };
 

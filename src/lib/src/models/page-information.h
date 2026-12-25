@@ -6,10 +6,10 @@
 
 struct PageInformation
 {
-	int page;
+	int page = 0;
 
-	qulonglong minId;
-	qulonglong maxId;
+	qulonglong minId = 0;
+	qulonglong maxId = 0;
 	QString minDate;
 	QString maxDate;
 
