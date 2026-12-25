@@ -96,6 +96,9 @@ static QString typeName(const QString &type, bool e621)
 
 
 NetworkReply *SiteExtras::suggestions(Site *site, const QString &term, QObject *context, const std::function<void(const QList<Tag> &)> &callback)
+{ return suggestions(site, term, context, callback, false); }
+
+NetworkReply *SiteExtras::suggestions(Site *site, const QString &term, QObject *context, const std::function<void(const QList<Tag> &)> &callback, bool second)
 {
 	const QString encoded = QString::fromLatin1(QUrl::toPercentEncoding(term));
 	const Kind type = kind(site);
@@ -110,7 +113,7 @@ NetworkReply *SiteExtras::suggestions(Site *site, const QString &term, QObject *
 			path = (site->type() == QLatin1String("Sankaku") ? "/tag/index.json?limit=12&order=count&name=" : "/tag.json?limit=12&order=count&name=") + encoded + "*";
 			break;
 		case Gelbooru:
-			path = site->url().endsWith("gelbooru.com")
+			path = second ? "/autocomplete.php?q=" + encoded : site->url().endsWith("gelbooru.com")
 				? "/index.php?page=autocomplete2&type=tag_query&limit=12&term=" + encoded
 				: "/index.php?page=dapi&s=tag&q=index&order=count&direction=desc&limit=12&name_pattern=" + encoded + "%25";
 			break;
@@ -124,7 +127,7 @@ NetworkReply *SiteExtras::suggestions(Site *site, const QString &term, QObject *
 			return nullptr;
 	}
 
-	return request(site, path, context, [type, callback](bool ok, const QByteArray &data) {
+	return request(site, path, context, [=](bool ok, const QByteArray &data) {
 		QList<Tag> tags;
 		auto add = [&](const QString &name, const QString &category, int count) {
 			if (!name.isEmpty()) {
@@ -144,9 +147,19 @@ NetworkReply *SiteExtras::suggestions(Site *site, const QString &term, QObject *
 				auto text = [&](const QString &key) { return object[key].isDouble() ? QString::number(object[key].toInt()) : object[key].toString(); };
 				const QString name = object.contains("value") ? text("value") : text("name");
 				const QString category = object.contains("category") ? text("category") : text("type");
-				const int count = object.contains("post_count") ? number("post_count") : (object.contains("images") ? number("images") : number("count"));
+				int count = object.contains("post_count") ? number("post_count") : (object.contains("images") ? number("images") : number("count"));
+				if (second && count == 0) { // { "label": "sky (1234)", "value": "sky" }
+					static const QRegularExpression inLabel(R"(\((\d+)\)\s*$)");
+					count = inLabel.match(object["label"].toString()).captured(1).toInt();
+				}
 				add(QString(name).replace(' ', '_'), category, count);
 			}
+		}
+
+		// Some of these sites closed their tag list, but have this other page
+		if (tags.isEmpty() && type == Gelbooru && !second && !site->url().endsWith("gelbooru.com")) {
+			suggestions(site, term, context, callback, true);
+			return;
 		}
 		callback(tags);
 	});

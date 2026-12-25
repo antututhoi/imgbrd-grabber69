@@ -194,7 +194,7 @@ QLabel#selectionLabel { font-weight: 700; }
 QFrame#searchPopup { background-color: @surf2@; border: 1px solid @outline2@; border-radius: 14px; }
 QListWidget#searchPopupList { background: transparent; border: none; padding: 0; border-radius: 0; }
 QListWidget#searchPopupList::item, QListWidget#searchPopupList::item:hover, QListWidget#searchPopupList::item:selected { background: transparent; border: none; padding: 0; }
-QFrame#popupBox { background-color: @surf2@; border: 1px solid @outline2@; border-radius: 18px; }
+QFrame#popupBox { background: transparent; border: none; }
 QFrame#popupBox QPushButton#segment { background-color: @bg@; }
 QFrame#popupBox QPushButton#segment:hover { background-color: @outline@; }
 QFrame#popupBox QPushButton#segment:checked { background-color: @accent@; color: @onaccent@; }

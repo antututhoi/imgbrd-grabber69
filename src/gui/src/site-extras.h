@@ -36,6 +36,10 @@ class SiteExtras
 		static Kind kind(const Site *site);
 
 		static NetworkReply *suggestions(Site *site, const QString &term, QObject *context, const std::function<void(const QList<Tag> &)> &callback);
+	private:
+		static NetworkReply *suggestions(Site *site, const QString &term, QObject *context, const std::function<void(const QList<Tag> &)> &callback, bool second);
+
+	public:
 		static bool hasComments(const Site *site);
 		static void comments(const QSharedPointer<Image> &img, QObject *context, const std::function<void(bool, const QList<SiteComment> &)> &callback);
 		static bool hasNotes(const Site *site);

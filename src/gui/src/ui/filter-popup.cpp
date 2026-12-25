@@ -3,6 +3,7 @@
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QPainter>
 #include <QPushButton>
 #include <QScreen>
 #include <QSettings>
@@ -19,6 +20,18 @@ PopupBox::PopupBox(QWidget *parent)
 	setObjectName("popupBox");
 	setAttribute(Qt::WA_DeleteOnClose);
 	setAttribute(Qt::WA_TranslucentBackground);
+}
+
+// A see-through window does not get its background from the style sheet
+void PopupBox::paintEvent(QPaintEvent *event)
+{
+	Q_UNUSED(event)
+	const UiColors &c = uiColors();
+	QPainter painter(this);
+	painter.setRenderHint(QPainter::Antialiasing);
+	painter.setPen(QPen(c.outline2, 1));
+	painter.setBrush(c.surf2);
+	painter.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 18, 18);
 }
 
 void PopupBox::showUnder(QWidget *button)

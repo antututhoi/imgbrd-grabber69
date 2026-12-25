@@ -120,12 +120,12 @@ SearchPopup::SearchPopup(TextEdit *edit, Profile *profile, std::function<QList<S
 	connect(m_timer, &QTimer::timeout, this, [this]() {
 		// Ask the first site which can answer
 		const QString term = m_word;
-		if (term.length() < 2 || !isVisible()) {
+		if (term.length() < 2 || !m_edit->hasFocus()) {
 			return;
 		}
 		for (Site *site : m_sites()) {
 			m_reply = SiteExtras::suggestions(site, term, this, [this, term](const QList<Tag> &tags) {
-				if (term == m_word && isVisible() && !tags.isEmpty()) {
+				if (term == m_word && m_edit->hasFocus() && !tags.isEmpty()) {
 					addTags(tags);
 				}
 			});

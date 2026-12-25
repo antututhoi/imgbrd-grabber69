@@ -22,6 +22,9 @@ class PopupBox : public QFrame
 	public:
 		explicit PopupBox(QWidget *parent);
 		void showUnder(QWidget *button);
+
+	protected:
+		void paintEvent(QPaintEvent *event) override;
 };
 
 // 69: search codes (rating:, order:, score:...) as buttons
