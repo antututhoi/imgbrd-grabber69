@@ -1074,7 +1074,7 @@ QColor Image::color() const
 	// Favorited (except for exact favorite search)
 	auto favorites = m_profile->getFavorites();
 	for (const Tag &tag : m_tags) {
-		if (!m_parent->search().contains(tag.text())) {
+		if (m_parent == nullptr || !m_parent->search().contains(tag.text())) {
 			for (const Favorite &fav : favorites) {
 				if (fav.getName() == tag.text()) {
 					return QColor(m_settings->value("Coloring/Borders/favorites", "#ffc0cb").toString());

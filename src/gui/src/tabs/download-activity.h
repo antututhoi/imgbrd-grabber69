@@ -1,0 +1,75 @@
+#ifndef DOWNLOAD_ACTIVITY_H
+#define DOWNLOAD_ACTIVITY_H
+
+#include <QElapsedTimer>
+#include <QHash>
+#include <QList>
+#include <QPixmap>
+#include <QPointer>
+#include <QSharedPointer>
+#include <QString>
+#include <QWidget>
+#include "downloader/image-save-result.h"
+#include "models/image.h"
+
+
+class DownloadQueue;
+class ImageDownloader;
+class Profile;
+class QLabel;
+class QListWidget;
+class QListWidgetItem;
+class QPushButton;
+class QTimer;
+
+// 69: every file which is, was or will be downloaded, as cards with progress and speed
+class DownloadActivity : public QWidget
+{
+	Q_OBJECT
+
+	public:
+		enum State { Waiting, Running, Done, Exists, Failed };
+		DownloadActivity(Profile *profile, DownloadQueue *queue, QWidget *parent = nullptr);
+		int activeCount() const;
+
+	signals:
+		void activeChanged(int count);
+		void openImage(const QSharedPointer<Image> &img);
+
+	protected:
+		bool eventFilter(QObject *object, QEvent *event) override;
+
+	private:
+		struct Entry
+		{
+			QSharedPointer<Image> image;
+			QPointer<ImageDownloader> downloader;
+			QListWidgetItem *item = nullptr;
+			State state = Waiting;
+			QString path, error;
+			qint64 current = 0, total = 0, lastBytes = 0;
+			double speed = 0;
+			QElapsedTimer timer;
+		};
+		friend class ActivityDelegate;
+
+		void added(ImageDownloader *downloader);
+		void finished(int id, const QList<ImageSaveResult> &results);
+		void retry(int id);
+		void retryAll();
+		void clearFinished();
+		void updateItem(int id);
+		void updateSummary();
+		void trim();
+
+		Profile *m_profile;
+		DownloadQueue *m_queue;
+		QHash<int, Entry> m_entries;
+		int m_nextId = 1;
+		QListWidget *m_list;
+		QLabel *m_summary, *m_empty;
+		QPushButton *m_retry, *m_clear;
+		QTimer *m_timer;
+};
+
+#endif // DOWNLOAD_ACTIVITY_H

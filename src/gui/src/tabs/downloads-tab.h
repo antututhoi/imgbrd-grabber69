@@ -31,6 +31,9 @@ class PackLoader;
 class Page;
 class Profile;
 class QElapsedTimer;
+class DownloadActivity;
+class QListView;
+class QPushButton;
 class QTimer;
 class MainWindow;
 
@@ -111,7 +114,19 @@ class DownloadsTab : public QWidget
 		void closeEvent(QCloseEvent *event) override;
 		QSet<int> selectedRows(QTableView *table) const;
 
+	signals:
+		void activeChanged(int count); // 69
+		void openImage(const QSharedPointer<Image> &img);
+
 	private:
+		void setupWorkspace();
+		void showPage(int page);
+		void setTables(bool tables);
+		DownloadActivity *m_activity = nullptr;
+		QListView *m_groupCards = nullptr, *m_imageCards = nullptr;
+		QWidget *m_listsPage = nullptr;
+		QList<QPushButton*> m_pageButtons;
+
 		Ui::DownloadsTab *ui;
 		Profile *m_profile;
 		QSettings *m_settings;

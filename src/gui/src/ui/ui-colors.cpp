@@ -102,6 +102,21 @@ void drawIcon69(QPainter &painter, const QString &name, const QRectF &rect, cons
 	static const QHash<QString, QString> icons {
 		{ "search", "O 10.5 10.5 6.5 M 15.5 15.5 L 20.5 20.5" },
 		{ "star", "M 12 3.5 L 14.6 8.9 L 20.5 9.7 L 16.2 13.8 L 17.3 19.7 L 12 16.9 L 6.7 19.7 L 7.8 13.8 L 3.5 9.7 L 9.4 8.9 Z" },
+		{ "starFull", "M 12 3.5 L 14.6 8.9 L 20.5 9.7 L 16.2 13.8 L 17.3 19.7 L 12 16.9 L 6.7 19.7 L 7.8 13.8 L 3.5 9.7 L 9.4 8.9 Z" },
+		{ "heart", "M 12 20 C 5 15 3 11.8 3 8.6 C 3 6 5 4 7.5 4 C 9.4 4 11.1 5 12 6.8 C 12.9 5 14.6 4 16.5 4 C 19 4 21 6 21 8.6 C 21 11.8 19 15 12 20 Z" },
+		{ "heartFull", "M 12 20 C 5 15 3 11.8 3 8.6 C 3 6 5 4 7.5 4 C 9.4 4 11.1 5 12 6.8 C 12.9 5 14.6 4 16.5 4 C 19 4 21 6 21 8.6 C 21 11.8 19 15 12 20 Z" },
+		{ "eye", "M 2.5 12 C 6 6.5 9 5.2 12 5.2 C 15 5.2 18 6.5 21.5 12 C 18 17.5 15 18.8 12 18.8 C 9 18.8 6 17.5 2.5 12 Z O 12 12 2.9" },
+		{ "eyeOff", "M 2.5 12 C 6 6.5 9 5.2 12 5.2 C 15 5.2 18 6.5 21.5 12 C 18 17.5 15 18.8 12 18.8 C 9 18.8 6 17.5 2.5 12 Z M 4 20 L 20 4" },
+		{ "clock", "O 12 12 8.5 M 12 7 L 12 12 L 15.5 14" },
+		{ "pin", "M 9 3.5 L 15 3.5 L 14.2 10 L 17.5 13.5 L 6.5 13.5 L 9.8 10 Z M 12 13.5 L 12 20.5" },
+		{ "comment", "M 4 5.5 C 4 4.7 4.7 4 5.5 4 L 18.5 4 C 19.3 4 20 4.7 20 5.5 L 20 15 C 20 15.8 19.3 16.5 18.5 16.5 L 11 16.5 L 6.5 20.5 L 6.5 16.5 L 5.5 16.5 C 4.7 16.5 4 15.8 4 15 Z" },
+		{ "note", "R 4 4 16 16 2.5 M 8 9 L 16 9 M 8 13 L 13 13" },
+		{ "full", "M 4 9 L 4 4 L 9 4 M 15 4 L 20 4 L 20 9 M 20 15 L 20 20 L 15 20 M 9 20 L 4 20 L 4 15" },
+		{ "slides", "R 3.5 4.5 17 12 2 M 10 8 L 14.5 10.5 L 10 13 Z M 8 20 L 16 20" },
+		{ "window", "R 4 7.5 12.5 12.5 2 M 9 7.5 L 9 5.5 C 9 4.7 9.7 4 10.5 4 L 18.5 4 C 19.3 4 20 4.7 20 5.5 L 20 13.5 C 20 14.3 19.3 15 18.5 15 L 16.5 15" },
+		{ "sort", "M 7 5 L 7 19 M 3.8 15.8 L 7 19 L 10.2 15.8 M 13.5 6.5 L 20 6.5 M 13.5 12 L 18.5 12 M 13.5 17.5 L 16.5 17.5" },
+		{ "retry", "M 19 12 C 19 16 16 19 12 19 C 8 19 5 16 5 12 C 5 8 8 5 12 5 C 14.6 5 16.8 6.2 18 8.2 M 18.5 4 L 18.5 8.5 L 14 8.5" },
+		{ "trash", "M 4.5 6.5 L 19.5 6.5 M 9 6.5 L 9 4 L 15 4 L 15 6.5 M 6.5 6.5 L 7.5 20 L 16.5 20 L 17.5 6.5" },
 		{ "download", "M 12 4 L 12 15 M 7 10.5 L 12 15.5 L 17 10.5 M 4.5 19.5 L 19.5 19.5" },
 		{ "bell", "M 6 16.5 L 6 11 C 6 7.2 8.6 4.5 12 4.5 C 15.4 4.5 18 7.2 18 11 L 18 16.5 M 4 16.5 L 20 16.5 M 10 19.8 C 10.8 20.8 13.2 20.8 14 19.8" },
 		{ "log", "R 4.5 3.5 15 17 2.5 M 8.5 8.5 L 15.5 8.5 M 8.5 12 L 15.5 12 M 8.5 15.5 L 12.5 15.5" },
@@ -140,7 +155,7 @@ void drawIcon69(QPainter &painter, const QString &name, const QRectF &rect, cons
 	painter.setRenderHint(QPainter::Antialiasing);
 	painter.translate(rect.topLeft());
 	painter.scale(rect.width() / 24.0, rect.height() / 24.0);
-	painter.setBrush(name == QLatin1String("play") ? QBrush(color) : QBrush(Qt::NoBrush));
+	painter.setBrush(name == QLatin1String("play") || name.endsWith(QLatin1String("Full")) ? QBrush(color) : QBrush(Qt::NoBrush));
 	painter.setPen(QPen(color, width, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
 	painter.drawPath(it.value());
 	painter.restore();

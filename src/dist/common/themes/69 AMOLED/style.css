@@ -191,3 +191,23 @@ QFrame#selectionBar { background-color: @surf2@; border: 1px solid @outline2@; b
 QFrame#selectionBar QPushButton#selectionButton { background-color: transparent; color: @text@; }
 QFrame#selectionBar QPushButton#selectionButton:hover { background-color: @tonal@; }
 QLabel#selectionLabel { font-weight: 700; }
+QFrame#searchPopup { background-color: @surf2@; border: 1px solid @outline2@; border-radius: 14px; }
+QListWidget#searchPopupList { background: transparent; border: none; padding: 0; border-radius: 0; }
+QListWidget#searchPopupList::item, QListWidget#searchPopupList::item:hover, QListWidget#searchPopupList::item:selected { background: transparent; border: none; padding: 0; }
+QFrame#popupBox { background-color: @surf2@; border: 1px solid @outline2@; border-radius: 18px; }
+QFrame#popupBox QPushButton#segment { background-color: @bg@; }
+QFrame#popupBox QPushButton#segment:hover { background-color: @outline@; }
+QFrame#popupBox QPushButton#segment:checked { background-color: @accent@; color: @onaccent@; }
+QFrame#popupBox QCheckBox { background: transparent; }
+QLabel#previewThumb { background-color: @bg@; border-radius: 10px; }
+QPushButton#hideButton[active="true"] { background-color: @accent@; color: @onaccent@; }
+QPushButton#sidebarMore { background: transparent; border-radius: 13px; min-width: 20px; min-height: 20px; padding: 3px; }
+QPushButton#sidebarMore:hover { background-color: @surf2@; }
+QListView#cardList { background: transparent; border: none; padding: 0; border-radius: 0; }
+QListView#cardList::item, QListView#cardList::item:hover, QListView#cardList::item:selected { background: transparent; border: none; padding: 0; }
+QLabel#viewerTitle { color: @text@; font-weight: 600; padding-left: 6px; }
+QLabel#viewerMessage { background-color: @surf2@; color: @text@; border-radius: 14px; padding: 10px 18px; }
+QProgressBar#viewerProgress { background: transparent; border: none; border-radius: 0; min-height: 3px; max-height: 3px; }
+QProgressBar#viewerProgress::chunk { background-color: @accent@; border-radius: 1px; }
+QPushButton#viewerArrow { background-color: rgba(0, 0, 0, 120); border-radius: 21px; padding: 0; min-width: 0; min-height: 0; }
+QPushButton#viewerArrow:hover { background-color: rgba(0, 0, 0, 200); }

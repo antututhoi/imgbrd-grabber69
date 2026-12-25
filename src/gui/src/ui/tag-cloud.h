@@ -44,6 +44,7 @@ class TagCloud : public QWidget
 			QString tag, label, count;
 			QColor color;
 			QRect rect;
+			bool marked = false;
 		};
 		struct Group
 		{

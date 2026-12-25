@@ -17,6 +17,7 @@
 #include <QWidget>
 #include "downloader/download-queue.h"
 #include "downloader/image-downloader.h"
+#include "extras69.h"
 #include "functions.h"
 #include "helpers.h"
 #include "image-context-menu.h"
@@ -28,8 +29,31 @@
 #include "ui/QAffiche.h"
 #include "ui/QBouton.h"
 #include "ui/ui-colors.h"
+#include "ui/hover-player.h"
 #include "ui/wall-tile.h"
 
+
+QStringList getImageAlreadyExists(const QSharedPointer<Image> &img, Profile *profile)
+{
+	QSettings *settings = profile->getSettings();
+	const QString path = settings->value("Save/path").toString().replace("\\", "/");
+	const QString fn = settings->value("Save/filename").toString();
+
+	if (Filename(fn).needExactTags(img->parentSite(), settings) == 0) {
+		QStringList ret;
+		QStringList files = img->paths(fn, path, 0);
+		for (const QString &file : files) {
+			if (QFile(file).exists()) {
+				ret.append(file);
+			}
+		}
+		if (!ret.isEmpty()) {
+			return ret;
+		}
+	}
+
+	return profile->md5Exists(img->md5());
+}
 
 QMovie *ImagePreview::m_loadingMovie = nullptr;
 
@@ -75,6 +99,15 @@ ImagePreview::ImagePreview(QSharedPointer<Image> image, QWidget *container, Prof
 			m_tile->setCaption(QStringLiteral("%1×%2").arg(size.width()).arg(size.height()));
 		}
 		layout->addWidget(m_tile);
+		refreshExtras();
+		Extras69 *extras = Extras69::get(profile);
+		connect(extras, &Extras69::tagsChanged, this, &ImagePreview::refreshExtras);
+		connect(extras, &Extras69::likedChanged, this, &ImagePreview::refreshExtras);
+		connect(m_tile, &WallTile::likeRequested, this, &ImagePreview::toggleLike);
+		if (profile->getSettings()->value("Extras/playOnHover", true).toBool() && HoverPlayer::canPlay(image)) {
+			connect(m_tile, &WallTile::hovered, this, [this]() { HoverPlayer::instance()->hover(m_tile, m_image); });
+			connect(m_tile, &WallTile::left, this, [this]() { HoverPlayer::instance()->leave(m_tile); });
+		}
 
 		connect(m_tile, &WallTile::clicked, this, &ImagePreview::clicked);
 		connect(m_tile, &WallTile::toggled, this, &ImagePreview::toggled);
@@ -227,6 +260,8 @@ void ImagePreview::finishedLoadingPreview()
 	finishedLoading();
 }
 
+bool ImagePreview::isHidden() const
+{ return m_container->property("wallHidden").toBool(); }
 WallTile *ImagePreview::tile() const
 { return m_tile; }
 const QSharedPointer<Image> &ImagePreview::image() const
@@ -359,28 +394,6 @@ void ImagePreview::toggledWithId(int id, bool toggle, bool range)
 }
 
 
-QStringList getImageAlreadyExists(const QSharedPointer<Image> &img, Profile *profile)
-{
-	QSettings *settings = profile->getSettings();
-	const QString path = settings->value("Save/path").toString().replace("\\", "/");
-	const QString fn = settings->value("Save/filename").toString();
-
-	if (Filename(fn).needExactTags(img->parentSite(), settings) == 0) {
-		QStringList ret;
-		QStringList files = img->paths(fn, path, 0);
-		for (const QString &file : files) {
-			if (QFile(file).exists()) {
-				ret.append(file);
-			}
-		}
-		if (!ret.isEmpty()) {
-			return ret;
-		}
-	}
-
-	return profile->md5Exists(img->md5());
-}
-
 void ImagePreview::customContextMenuRequested()
 {
 	QMenu *menu = new ImageContextMenu(m_profile->getSettings(), m_image, m_mainWindow, m_container);
@@ -401,6 +414,14 @@ void ImagePreview::customContextMenuRequested()
 	connect(actionSaveAs, &QAction::triggered, this, &ImagePreview::contextSaveImageAs);
 	menu->insertAction(first, actionSaveAs);
 
+	// 69: like
+	if (m_tile != nullptr && !m_image->isGallery()) {
+		const bool liked = Extras69::get(m_profile)->isLiked(m_image);
+		auto *actionLike = new QAction(icon69(liked ? "heartFull" : "heart", liked ? QColor("#ff5b7f") : uiColors().text), liked ? tr("Remove from liked pictures") : tr("Like"), menu);
+		connect(actionLike, &QAction::triggered, this, &ImagePreview::toggleLike);
+		menu->insertAction(first, actionLike);
+	}
+
 	// Custom elements
 	if (m_customContextMenu != nullptr) {
 		m_customContextMenu(menu, m_image);
@@ -415,6 +436,55 @@ void ImagePreview::refreshSaved()
 {
 	if (m_tile != nullptr && !m_image->isGallery()) {
 		m_tile->setSaved(!getImageAlreadyExists(m_image, m_profile).isEmpty());
+	}
+}
+
+void ImagePreview::refreshExtras()
+{
+	if (m_tile != nullptr) {
+		Extras69 *extras = Extras69::get(m_profile);
+		m_tile->setLiked(!m_image->isGallery() && extras->isLiked(m_image));
+		m_tile->setMarked(extras->markedIn(m_image->tags()));
+	}
+}
+
+bool ImagePreview::applyHide()
+{
+	if (m_tile == nullptr) {
+		return false;
+	}
+	QSettings *settings = m_profile->getSettings();
+	auto on = [settings](const char *name) { return settings->value(QStringLiteral("Extras/hide_") + name, false).toBool(); };
+
+	bool hide = false;
+	if (!m_image->isGallery()) {
+		Extras69 *extras = Extras69::get(m_profile);
+		hide = (on("video") && m_image->isVideo())
+			|| (on("gif") && !m_image->isVideo() && !m_image->isAnimated().isEmpty())
+			|| (on("ai") && Extras69::isAi(m_image->tags()))
+			|| (on("liked") && extras->isLiked(m_image))
+			|| (on("unmarked") && !extras->markedTags().isEmpty() && extras->markedIn(m_image->tags()).isEmpty())
+			|| (on("blacklisted") && !m_profile->getBlacklist().match(m_image->tokens(m_profile)).isEmpty())
+			|| (on("downloaded") && !getImageAlreadyExists(m_image, m_profile).isEmpty());
+	}
+	if (m_container->property("wallHidden").toBool() != hide) {
+		m_container->setProperty("wallHidden", hide);
+		m_container->setVisible(!hide);
+		m_container->updateGeometry();
+	}
+	return hide;
+}
+
+void ImagePreview::toggleLike()
+{
+	if (m_image->isGallery()) {
+		return;
+	}
+	Extras69 *extras = Extras69::get(m_profile);
+	const bool like = !extras->isLiked(m_image);
+	extras->setLiked(m_image, like);
+	if (like && m_profile->getSettings()->value("Extras/downloadOnLike", false).toBool()) {
+		saveImage();
 	}
 }
 
@@ -443,6 +513,12 @@ void ImagePreview::contextSaveImage()
 		connect(downloader, &ImageDownloader::saved, this, [this]() {
 			setDownloadProgress(0, 0);
 			refreshSaved();
+			if (m_tile != nullptr && m_tile->isSaved()) {
+				if (m_profile->getSettings()->value("Extras/likeOnDownload", false).toBool()) {
+					Extras69::get(m_profile)->setLiked(m_image, true);
+				}
+				emit downloaded();
+			}
 		});
 		m_downloadQueue->add(DownloadQueue::Manual, downloader);
 	}

@@ -1,5 +1,7 @@
 #include "utils/readable-color.h"
 #include "settings/options-window.h"
+#include "settings/extras-page.h"
+#include "ui/ui-colors.h"
 #include <QButtonGroup>
 #include <QColorDialog>
 #include <QHBoxLayout>
@@ -619,6 +621,12 @@ OptionsWindow::OptionsWindow(Profile *profile, ThemeLoader *themeLoader, QWidget
 	// 69: Material look - bigger window, icons in the side menu, a big title above every page
 	resize(qMax(width(), 980), qMax(height(), 720));
 	ui->splitter->setSizes({ 230, 750 });
+	// 69: page of the new features, after the original ones
+	m_extrasPage = new ExtrasPage(m_profile, this);
+	ui->stackedWidget->addWidget(m_extrasPage);
+	auto *extrasItem = new QTreeWidgetItem({ tr("69 extras") });
+	ui->treeWidget->addTopLevelItem(extrasItem);
+
 	ui->treeWidget->setIndentation(14);
 	ui->treeWidget->setIconSize(QSize(18, 18));
 	ui->treeWidget->ensurePolished();
@@ -647,6 +655,7 @@ OptionsWindow::OptionsWindow(Profile *profile, ThemeLoader *themeLoader, QWidget
 		for (int i = 0; i < ui->treeWidget->topLevelItemCount() && i < glyphs.count(); ++i) {
 			ui->treeWidget->topLevelItem(i)->setIcon(0, glyphIcon(glyphs[i]));
 		}
+		extrasItem->setIcon(0, icon69("heart", iconColor));
 	}
 	{
 		auto *right = new QWidget(ui->splitter);
@@ -1377,6 +1386,7 @@ void OptionsWindow::updateContainer(QTreeWidgetItem *current, QTreeWidgetItem *p
 void OptionsWindow::save()
 {
 	QSettings *settings = m_profile->getSettings();
+	m_extrasPage->save(); // 69
 
 	// Theme settings
 	const QString theme = ui->comboTheme->currentText();

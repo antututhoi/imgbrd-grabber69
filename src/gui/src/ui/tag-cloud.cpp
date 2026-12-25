@@ -5,6 +5,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QToolTip>
+#include "extras69.h"
 #include "models/profile.h"
 #include "tags/tag-stylist.h"
 #include "ui/ui-colors.h"
@@ -60,8 +61,8 @@ void TagCloud::setTags(const QList<Tag> &tags, const QList<Tag> &knownTypes)
 		if (tag.text().isEmpty() || ++total > MAX_CHIPS) {
 			continue;
 		}
-		if (tag.type().isUnknown() && types.contains(tag.text())) {
-			tag.setType(types[tag.text()]);
+		if (tag.type().isUnknown()) {
+			tag.setType(types.contains(tag.text()) ? types[tag.text()] : Extras69::get(m_profile)->typeOf(tag));
 		}
 
 		// The group is always the real type, the colour can be a special one (favorites...)
@@ -76,6 +77,7 @@ void TagCloud::setTags(const QList<Tag> &tags, const QList<Tag> &knownTypes)
 		chip.tag = tag.text();
 		chip.label = QString(tag.text()).replace('_', ' ');
 		chip.count = tag.count() > 0 ? QLocale().toString(tag.count()) : QString();
+		chip.marked = Extras69::get(m_profile)->markedTags().contains(tag.text());
 		chip.color = colors.value(special.contains(key) ? key : group);
 		chips[group].append(chip);
 	}
@@ -112,7 +114,7 @@ int TagCloud::layoutChips(int width, QList<Group> &groups) const
 		y += 22;
 		int x = 0;
 		for (Chip &chip : group.chips) {
-			int w = fm.horizontalAdvance(chip.label) + 22;
+			int w = fm.horizontalAdvance(chip.label) + 22 + (chip.marked ? 15 : 0);
 			if (!chip.count.isEmpty()) {
 				w += fm.horizontalAdvance(chip.count) + 7;
 			}
@@ -190,6 +192,10 @@ void TagCloud::paintEvent(QPaintEvent *event)
 			painter.drawRoundedRect(QRectF(chip.rect).adjusted(0.6, 0.6, -0.6, -0.6), CHIP_HEIGHT / 2.0, CHIP_HEIGHT / 2.0);
 
 			QRect text = chip.rect.adjusted(10, 0, -10, 0);
+			if (chip.marked) {
+				drawIcon69(painter, "starFull", QRectF(chip.rect.left() + 8, chip.rect.top() + 6, 12, 12), QColor("#ffc83d"), 1.4);
+				text.adjust(14, 0, 0, 0);
+			}
 			if (!chip.count.isEmpty()) {
 				painter.setPen(mixColors(back, c.text, 0.6));
 				painter.drawText(text, Qt::AlignRight | Qt::AlignVCenter, chip.count);

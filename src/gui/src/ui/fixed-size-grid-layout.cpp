@@ -150,6 +150,9 @@ int FixedSizeGridLayout::doWallLayout(QRect rect, bool testOnly) const
 	QVector<int> heights(columns, 0);
 	for (QLayoutItem *item : m_items) {
 		const QWidget *widget = item->widget();
+		if (widget != nullptr && widget->property("wallHidden").toBool()) {
+			continue;
+		}
 		const double ratio = widget != nullptr ? widget->property("wallRatio").toDouble() : 1.0;
 		const int height = qRound(width * (ratio > 0 ? ratio : 1.0));
 

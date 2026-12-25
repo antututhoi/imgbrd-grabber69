@@ -22,6 +22,10 @@ class WallTile : public QWidget
 		void setTitle(const QString &title);
 		void setMark(const QColor &color);
 		void setSaved(bool saved);
+		bool isSaved() const;
+		void setLiked(bool liked);
+		void setMarked(const QStringList &tags);
+		void setFrame(const QPixmap &frame); // moving picture, on top of the normal one
 		void setChecked(bool checked);
 		bool isChecked() const;
 		void setSelecting(bool selecting);
@@ -35,7 +39,9 @@ class WallTile : public QWidget
 		void toggled(bool checked, bool range);
 		void downloadRequested();
 		void browserRequested();
+		void likeRequested();
 		void hovered();
+		void left();
 		void pixmapTooSmall(int width);
 
 	protected:
@@ -48,7 +54,7 @@ class WallTile : public QWidget
 		void paintEvent(QPaintEvent *event) override;
 
 	private:
-		enum Zone { None, Picture, Check, Download, Browser };
+		enum Zone { None, Picture, Check, Download, Browser, Like };
 		QRectF zoneRect(Zone zone) const;
 		Zone zoneAt(const QPointF &pos) const;
 		void updateCache();
@@ -56,11 +62,14 @@ class WallTile : public QWidget
 
 		QPixmap m_pixmap;
 		QPixmap m_cache;
+		QPixmap m_frame;
 		QSize m_cacheSize;
 		QString m_badge, m_counter, m_caption, m_title;
 		QColor m_mark;
 		bool m_error = false;
 		bool m_saved = false;
+		bool m_liked = false;
+		bool m_marked = false;
 		bool m_checked = false;
 		bool m_selecting = false;
 		bool m_invertToggle = false;

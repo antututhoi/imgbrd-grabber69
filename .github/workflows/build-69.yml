@@ -202,7 +202,7 @@ jobs:
           }
           New-Item -ItemType Directory -Force run | Out-Null
           7z x Grabber_x64.zip -orun -y | Out-Null
-          Set-Content run/settings.ini "[General]`r`ntheme=69 AMOLED`r`nfirstload=false`r`ncrashed=false`r`nsites=safebooru.org`r`nlimit=30`r`nsend_usage_data=false`r`ncheck_for_updates=-1`r`nssl_autocorrect=always`r`n[Coloring]`r`nColors\generals=#000000`r`n"
+          Set-Content run/settings.ini "[General]`r`ntheme=69 AMOLED`r`nfirstload=false`r`ncrashed=false`r`nsites=safebooru.org`r`nlimit=30`r`nsend_usage_data=false`r`ncheck_for_updates=-1`r`nssl_autocorrect=always`r`n[Save]`r`npath=C:/69test`r`npath_real=C:/69test`r`nfilename=%md5%.%ext%`r`nfilename_real=%md5%.%ext%`r`n[Coloring]`r`nColors\generals=#000000`r`n"
           Set-Content run/tabs.json '{"version":2,"current":0,"tabs":[{"type":"tag","tags":["landscape","no_humans"],"page":1,"perpage":30,"columns":1,"sites":["safebooru.org"],"postFiltering":[],"mergeResults":false,"isLocked":false,"lastUrls":{}},{"type":"tag","tags":["cat","no_humans"],"page":1,"perpage":30,"columns":1,"sites":["safebooru.org"],"postFiltering":[],"mergeResults":false,"isLocked":true,"lastUrls":{}}]}'
           $p = Start-Process -FilePath run/Grabber.exe -WorkingDirectory run -PassThru
           Start-Sleep -Seconds 25
@@ -210,12 +210,18 @@ jobs:
           $main = [W]::Find("Grabber")
           [void][W]::MoveWindow($main, 0, 0, 1024, 728, $true); Start-Sleep -Seconds 2
           Shot "main" $main
-          [void][W]::MoveWindow($main, -200, 0, 1224, 728, $true); Start-Sleep -Seconds 1
-          [void][W]::SetCursorPos(330, 330); Start-Sleep -Seconds 2
-          Shot "main-wide" $null
-          ClickClient $main 400 330; Start-Sleep -Seconds 5
-          Shot "viewer" $null
-          [System.Windows.Forms.SendKeys]::SendWait("{ESC}"); Start-Sleep -Seconds 1
+          function ClickAbs($x, $y) { [void][W]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 250; [W]::mouse_event(2,0,0,0,0); Start-Sleep -Milliseconds 60; [W]::mouse_event(4,0,0,0,0) }
+          function Key($k) { [System.Windows.Forms.SendKeys]::SendWait($k); Start-Sleep -Milliseconds 700 }
+          [void][W]::SetForegroundWindow($main); Start-Sleep -Milliseconds 400
+          ClickAbs 500 90; Key "^a"; Key "sky"; Start-Sleep -Seconds 4; Shot "search" $null
+          Key "{ESC}"; Key "^a"; Key "landscape no_humans"; Key "{ENTER}"; Start-Sleep -Seconds 8
+          ClickAbs 629 88; Start-Sleep -Seconds 1; Shot "filter" $null; Key "{ESC}"
+          ClickAbs 865 88; Start-Sleep -Seconds 1; Shot "hide" $null; Key "{ESC}"
+          ClickAbs 440 230; Start-Sleep -Seconds 6; Shot "viewer" $null
+          Key "l"; Key "{RIGHT}"; Start-Sleep -Seconds 5; Key "l"; Key "s"; Start-Sleep -Seconds 3; Key "f"; Start-Sleep -Seconds 2; Shot "full" $null
+          Key "{ESC}"; Start-Sleep -Seconds 1; Key "{ESC}"; Start-Sleep -Seconds 1
+          ClickAbs 50 211; Start-Sleep -Seconds 4; Shot "liked" $null
+          ClickAbs 50 271; Start-Sleep -Seconds 1; Shot "downloads" $null
           Get-Content run/main.log -Tail 25 -ErrorAction SilentlyContinue
           $start = [W]::Find("Start")
           if ($start -ne [IntPtr]::Zero) { Shot "start-window" $start; [void][W]::SetForegroundWindow($start); [System.Windows.Forms.SendKeys]::SendWait("{ESC}"); Start-Sleep -Seconds 2 }
@@ -229,7 +235,7 @@ jobs:
           # walk the side menu with the keyboard: Down arrow = next page
           $tree = 0
           ClickClient $opt 120 60; Start-Sleep -Milliseconds 500
-          for ($k = 1; $k -le 6; $k++) { [System.Windows.Forms.SendKeys]::SendWait("{DOWN}"); Start-Sleep -Milliseconds 900; Shot ("options-$k") $opt }
+          Key "{END}"; Shot "options-extras" $opt
           [System.Windows.Forms.SendKeys]::SendWait("{ESC}"); Start-Sleep -Seconds 1
           Shot "main-after" $main
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue

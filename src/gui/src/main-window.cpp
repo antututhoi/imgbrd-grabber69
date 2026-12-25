@@ -9,6 +9,7 @@
 #include <QMessageBox>
 #include <QMimeData>
 #include <QNetworkProxy>
+#include <QRandomGenerator>
 #include <QShortcut>
 #include <QToolBar>
 #include <QStringList>
@@ -50,6 +51,7 @@
 #include "tabs/downloads-tab.h"
 #include "tabs/favorites-tab.h"
 #include "tabs/gallery-tab.h"
+#include "tabs/liked-tab.h"
 #include "tabs/log-tab.h"
 #include "tabs/monitors-tab.h"
 #include "tabs/pool-tab.h"
@@ -61,7 +63,15 @@
 #include "theme-loader.h"
 #include "ui/QAffiche.h"
 #include "ui/details-panel.h"
+#include "extras69.h"
+#include "downloader/image-downloader.h"
+#include "image-context-menu.h"
+#include "ui/lock-screen.h"
 #include "ui/nav-rail.h"
+#include "ui/tab-manager.h"
+#include "ui/tag-preview.h"
+#include "viewer/inline-viewer.h"
+#include "viewer/viewer-window.h"
 #include "ui/tab-selector.h"
 #include "ui/tab-sidebar.h"
 #include "ui/ui-colors.h"
@@ -338,6 +348,17 @@ void MainWindow::init(const QStringList &args, const QMap<QString, QString> &par
 	ui->tabWidget->setCurrentIndex(0);
 	favoritesDock->tabChanged(m_favoritesTab);
 
+	// 69: "Liked" page
+	if (m_workspace) {
+		m_likedTab = new LikedTab(m_profile, m_downloadQueue, this);
+		ui->tabWidget->insertTab(m_tabs.size(), m_likedTab, m_likedTab->windowTitle());
+		ui->tabWidget->setCurrentIndex(0);
+		connect(m_likedTab, &LikedTab::imageHovered, m_details, &DetailsPanel::hoverImage);
+		connect(m_downloadsTab, &DownloadsTab::activeChanged, this, [this](int count) { m_railDownloads->setBadge(count > 0 ? QString::number(count) : QString()); });
+		connect(m_downloadsTab, &DownloadsTab::openImage, this, [this](const QSharedPointer<Image> &img) { openViewer({ img }, img, nullptr); });
+		m_lock->lock();
+	}
+
 	// Tab corner widget
 	auto *cornerWidget = new QWidget(this);
 	auto *layout = new QHBoxLayout(cornerWidget);
@@ -369,6 +390,9 @@ void MainWindow::init(const QStringList &args, const QMap<QString, QString> &par
 		m_tabSelector->setFlat(true);
 		m_tabSelector->markStaticTab(m_favoritesTab);
 		m_tabSelector->markStaticTab(m_downloadsTab);
+		if (m_likedTab != nullptr) {
+			m_tabSelector->markStaticTab(m_likedTab);
+		}
 		m_tabSelector->markStaticTab(m_monitorsTab);
 		if (m_logTab != nullptr)
 		{ m_tabSelector->markStaticTab(m_logTab); }
@@ -504,6 +528,8 @@ void MainWindow::setupWorkspace()
 	connect(m_railSearch, &RailButton::clicked, this, &MainWindow::goToSearch);
 	m_railFavorites = m_rail->addButton("star", tr("Favorites"), true);
 	connect(m_railFavorites, &RailButton::clicked, this, [this, showPage]() { showPage(m_favoritesTab); });
+	m_railLiked = m_rail->addButton("heart", tr("Liked"), true);
+	connect(m_railLiked, &RailButton::clicked, this, [this, showPage]() { showPage(m_likedTab); });
 	m_railDownloads = m_rail->addButton("download", tr("Downloads"), true);
 	connect(m_railDownloads, &RailButton::clicked, this, [this, showPage]() { showPage(m_downloadsTab); });
 	m_railMonitors = m_rail->addButton("bell", tr("Monitors"), true);
@@ -526,6 +552,10 @@ void MainWindow::setupWorkspace()
 		menu.exec(railPanels->mapToGlobal(QPoint(railPanels->width(), railPanels->height() - menu.sizeHint().height())));
 		railPanels->clearHover();
 	});
+	m_railLock = m_rail->addButton("lock", tr("Lock"), false);
+	m_railLock->setToolTip(tr("Hide the window behind the password"));
+	m_railLock->setVisible(LockScreen::hasPassword(m_settings));
+	connect(m_railLock, &RailButton::clicked, this, [this]() { m_lock->lock(); });
 	auto *railOptions = m_rail->addButton("gear", tr("Options"), false);
 	connect(railOptions, &RailButton::clicked, this, &MainWindow::options);
 
@@ -543,12 +573,58 @@ void MainWindow::setupWorkspace()
 	connect(m_tabSidebar, &TabSidebar::newTab, this, [this]() { addTab(); });
 	connect(m_tabSidebar, &TabSidebar::contextMenu, this, &MainWindow::sidebarMenu);
 	connect(m_tabSidebar, &TabSidebar::moved, this, &MainWindow::updateTabs);
+	connect(m_tabSidebar, &TabSidebar::sortTabs, this, [this](int sort) { setTabOrder(TabManager::sorted(orderedTabs(), static_cast<TabManager::Sort>(sort))); });
+	connect(m_tabSidebar, &TabSidebar::randomTab, this, [this]() {
+		if (!m_tabs.isEmpty()) {
+			ui->tabWidget->setCurrentWidget(m_tabs[QRandomGenerator::global()->bounded(m_tabs.count())]);
+		}
+	});
+	connect(m_tabSidebar, &TabSidebar::closeDuplicates, this, [this]() {
+		const auto doubles = TabManager::duplicates(orderedTabs(), qobject_cast<SearchTab*>(ui->tabWidget->currentWidget()));
+		if (doubles.isEmpty()) {
+			QMessageBox::information(this, tr("Close duplicates"), tr("Every tab is different."));
+		} else if (QMessageBox::question(this, tr("Close duplicates"), tr("Close %n tab(s) with the same tags and site as another one?", "", doubles.count()), QMessageBox::Yes | QMessageBox::No) == QMessageBox::Yes) {
+			for (SearchTab *tab : doubles) {
+				tab->close();
+			}
+		}
+	});
+	connect(m_tabSidebar, &TabSidebar::manage, this, [this]() {
+		auto *manager = new TabManager(orderedTabs(), qobject_cast<SearchTab*>(ui->tabWidget->currentWidget()), this);
+		connect(manager, &TabManager::goToTab, this, [this](SearchTab *tab) { ui->tabWidget->setCurrentWidget(tab); });
+		connect(manager, &TabManager::orderChanged, this, &MainWindow::setTabOrder);
+		connect(manager, &TabManager::closeTabs, this, [](const QList<SearchTab*> &tabs) {
+			for (SearchTab *tab : tabs) {
+				tab->close();
+			}
+		});
+		manager->show();
+	});
 
 	m_details = new DetailsPanel(m_profile, this);
 	m_detailsDock = addPanel("dockDetails69", tr("Details"), m_details, Qt::RightDockWidgetArea);
 	connect(m_details, &DetailsPanel::open, this, &MainWindow::loadTagNoTab);
 	connect(m_details, &DetailsPanel::openInNewTab, this, &MainWindow::loadTagTab);
 	connect(this, &MainWindow::tabChanged, m_details, &DetailsPanel::tabChanged);
+	connect(m_details, &DetailsPanel::openImage, this, [this](const QSharedPointer<Image> &img) {
+		auto *tab = qobject_cast<SearchTab*>(ui->tabWidget->currentWidget());
+		if (tab != nullptr && tab->hasImage(img)) {
+			tab->openImage(img);
+		} else {
+			openViewer({ img }, img, nullptr);
+		}
+	});
+	connect(m_details, &DetailsPanel::saveImage, this, &MainWindow::saveImage);
+	connect(m_details, &DetailsPanel::previewTag, this, [this](const Tag &tag, Site *site) {
+		auto *preview = new TagPreview(m_profile, tag, site, qobject_cast<SearchTab*>(ui->tabWidget->currentWidget()), orderedTabs(), this);
+		connect(preview, &TagPreview::open, this, &MainWindow::loadTagNoTab);
+		connect(preview, &TagPreview::openInNewTab, this, &MainWindow::loadTagTab);
+		connect(preview, &TagPreview::changeSearch, m_details, &DetailsPanel::changeSearch);
+		connect(preview, &TagPreview::goToTab, this, [this](SearchTab *tab) { ui->tabWidget->setCurrentWidget(tab); });
+		preview->showAt(QCursor::pos());
+	});
+	ui->centralwidget->installEventFilter(this);
+	m_lock = new LockScreen(m_settings, this);
 	connect(m_detailsDock, &QDockWidget::visibilityChanged, this, [](bool visible) { WallTile::setTooltipsEnabled(!visible); });
 
 	// The other panels open next to the details
@@ -592,7 +668,12 @@ void MainWindow::updateWorkspacePage()
 	}
 
 	QWidget *page = ui->tabWidget->currentWidget();
-	const bool pictures = page == nullptr || qobject_cast<SearchTab*>(page) != nullptr;
+	const bool pictures = page == nullptr || qobject_cast<SearchTab*>(page) != nullptr || qobject_cast<LikedTab*>(page) != nullptr;
+	if (qobject_cast<LikedTab*>(page) != nullptr) {
+		m_details->setPage(page);
+	} else if (qobject_cast<SearchTab*>(page) != nullptr) {
+		m_details->tabChanged(qobject_cast<SearchTab*>(page));
+	}
 	const bool narrow = width() < 1050;
 	if (!narrow) {
 		m_detailsForced = false;
@@ -609,6 +690,8 @@ void MainWindow::updateWorkspacePage()
 	RailButton *button = m_railSearch;
 	if (qobject_cast<FavoritesTab*>(page) != nullptr) {
 		button = m_railFavorites;
+	} else if (qobject_cast<LikedTab*>(page) != nullptr) {
+		button = m_railLiked;
 	} else if (qobject_cast<DownloadsTab*>(page) != nullptr) {
 		button = m_railDownloads;
 	} else if (qobject_cast<MonitorsTab*>(page) != nullptr) {
@@ -634,6 +717,79 @@ QByteArray MainWindow::layoutState()
 		m_detailsDock->show();
 	}
 	return saveState(69);
+}
+
+// Search tabs in the order of the screen
+QList<SearchTab*> MainWindow::orderedTabs() const
+{
+	QList<SearchTab*> tabs;
+	for (int i = 0; i < ui->tabWidget->count(); ++i) {
+		auto *tab = qobject_cast<SearchTab*>(ui->tabWidget->widget(i));
+		if (tab != nullptr && m_tabs.contains(tab)) {
+			tabs.append(tab);
+		}
+	}
+	return tabs;
+}
+
+void MainWindow::setTabOrder(const QList<SearchTab*> &tabs)
+{
+	QList<int> places;
+	for (SearchTab *tab : tabs) {
+		places.append(ui->tabWidget->indexOf(tab));
+	}
+	std::sort(places.begin(), places.end());
+	for (int i = 0; i < tabs.count(); ++i) {
+		const int from = ui->tabWidget->indexOf(tabs[i]);
+		if (from >= 0 && from != places[i]) {
+			ui->tabWidget->tabBar()->moveTab(from, places[i]);
+		}
+	}
+	m_tabSidebar->refresh();
+	updateTabs();
+}
+
+void MainWindow::saveImage(const QSharedPointer<Image> &img)
+{
+	auto *tab = qobject_cast<SearchTab*>(ui->tabWidget->currentWidget());
+	if (tab != nullptr && tab->hasImage(img)) {
+		tab->saveImage(img);
+		return;
+	}
+	m_downloadQueue->add(DownloadQueue::Manual, new ImageDownloader(m_profile, img, m_settings->value("Save/filename").toString(), m_settings->value("Save/path").toString(), 1, true, true, m_downloadQueue));
+}
+
+void MainWindow::openViewer(const QList<QSharedPointer<Image>> &images, const QSharedPointer<Image> &image, SearchTab *tab)
+{
+	if (m_viewer == nullptr) {
+		m_viewer = new InlineViewer(m_profile, m_downloadQueue, ui->centralwidget);
+		connect(m_viewer, &InlineViewer::imageChanged, m_details, &DetailsPanel::lockImage);
+		connect(m_viewer, &InlineViewer::closed, m_details, &DetailsPanel::unlockImage);
+		connect(m_viewer, &InlineViewer::separateWindow, this, [this](const QSharedPointer<Image> &img) {
+			auto *current = qobject_cast<SearchTab*>(ui->tabWidget->currentWidget());
+			auto *viewer = new ViewerWindow({ img }, img, img->parentSite(), m_profile, this, current);
+			connect(viewer, SIGNAL(linkClicked(QString)), this, SLOT(loadTagNoTab(QString)));
+			viewer->show();
+		});
+		connect(m_viewer, &InlineViewer::contextMenu, this, [this](const QSharedPointer<Image> &img) {
+			auto *menu = new ImageContextMenu(m_settings, img, this, m_viewer);
+			menu->setAttribute(Qt::WA_DeleteOnClose);
+			menu->popup(QCursor::pos());
+		});
+	}
+	if (m_viewer->isFull()) {
+		m_viewer->toggleFull();
+	}
+	m_viewer->setGeometry(ui->centralwidget->rect());
+	m_viewer->open(images, image, tab);
+}
+
+bool MainWindow::eventFilter(QObject *object, QEvent *event)
+{
+	if (object == ui->centralwidget && event->type() == QEvent::Resize && m_viewer != nullptr && !m_viewer->isFull()) {
+		m_viewer->setGeometry(ui->centralwidget->rect());
+	}
+	return QMainWindow::eventFilter(object, event);
 }
 
 void MainWindow::goToSearch()
@@ -926,6 +1082,9 @@ void MainWindow::currentTabChanged(int tab)
 {
 	Q_UNUSED(tab)
 
+	if (m_viewer != nullptr && m_viewer->isVisible()) {
+		m_viewer->closeViewer();
+	}
 	updateWorkspacePage();
 	if (!m_loaded) {
 		return;
@@ -1128,6 +1287,9 @@ void MainWindow::optionsClosed()
 	for (SearchTab *tab : qAsConst(m_tabs)) {
 		tab->optionsChanged();
 		tab->updateCheckboxes();
+	}
+	if (m_railLock != nullptr) {
+		m_railLock->setVisible(LockScreen::hasPassword(m_settings));
 	}
 }
 

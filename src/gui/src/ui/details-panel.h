@@ -16,6 +16,8 @@ class QLabel;
 class QPushButton;
 class QScrollArea;
 class QTimer;
+class Site;
+class Tag;
 class TagCloud;
 
 // The picture at the top of the panel
@@ -52,39 +54,53 @@ class DetailsPanel : public QWidget
 
 	public slots:
 		void tabChanged(SearchTab *tab);
+		void setPage(QWidget *page); // the page with the pictures: a search tab or the liked pictures
+		void lockImage(const QSharedPointer<Image> &img, const QPixmap &pixmap); // shown by the viewer
+		void unlockImage();
 		void hoverImage(const QSharedPointer<Image> &img, const QPixmap &pixmap);
 
 	signals:
 		void open(const QString &tag);
 		void openInNewTab(const QString &tag);
+		void openImage(const QSharedPointer<Image> &img);
+		void saveImage(const QSharedPointer<Image> &img);
+		void previewTag(const Tag &tag, Site *site);
 
 	protected:
 		void changeEvent(QEvent *event) override;
 
+	public slots:
+		void changeSearch(const QString &tag, const QString &prefix);
+
 	private:
+		enum Mode { Picture, PageTags, Comments };
+		void setMode(Mode mode);
+		void loadComments();
 		void showHovered();
 		void updatePicture();
 		void refresh();
 		void refreshIcons();
 		void tagMenu(const QString &tag);
-		void changeSearch(const QString &tag, const QString &prefix);
 
 		Profile *m_profile;
 		QPointer<SearchTab> m_tab;
+		QPointer<QWidget> m_page;
+		bool m_locked = false;
+		const Image *m_commentsOf = nullptr;
 		QMetaObject::Connection m_tagsConnection;
 		QMetaObject::Connection m_destroyedConnection;
 		QMetaObject::Connection m_picturesConnection;
 		QTimer *m_hoverTimer;
 		QSharedPointer<Image> m_nextImage, m_image;
 		QPixmap m_nextPixmap, m_pixmap;
-		bool m_pageMode = false;
+		Mode m_mode = Picture;
 
-		QPushButton *m_buttonPicture, *m_buttonPage;
+		QPushButton *m_buttonPicture, *m_buttonPage, *m_buttonComments;
 		QScrollArea *m_scroll;
 		PictureBox *m_picture;
-		QLabel *m_title, *m_info, *m_hint;
+		QLabel *m_title, *m_info, *m_hint, *m_comments;
 		QWidget *m_actions;
-		QPushButton *m_download, *m_openImage, *m_browser;
+		QPushButton *m_download, *m_openImage, *m_browser, *m_like;
 		TagCloud *m_tags;
 };
 

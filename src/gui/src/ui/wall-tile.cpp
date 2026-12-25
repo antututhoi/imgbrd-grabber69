@@ -42,6 +42,19 @@ void WallTile::setMark(const QColor &color)
 { m_mark = color; update(); }
 void WallTile::setSaved(bool saved)
 { m_saved = saved; update(); }
+bool WallTile::isSaved() const
+{ return m_saved; }
+void WallTile::setLiked(bool liked)
+{ m_liked = liked; update(); }
+void WallTile::setMarked(const QStringList &tags)
+{ m_marked = !tags.isEmpty(); update(); }
+void WallTile::setFrame(const QPixmap &frame)
+{
+	if (!frame.isNull() || !m_frame.isNull()) {
+		m_frame = frame;
+		update();
+	}
+}
 void WallTile::setChecked(bool checked)
 { m_checked = checked; update(); }
 bool WallTile::isChecked() const
@@ -77,15 +90,16 @@ QRectF WallTile::zoneRect(Zone zone) const
 		case Picture: return rect();
 		case Check: return { w - 34, 8, 26, 26 };
 		case Download: return { w - 40, h - 40, 32, 32 };
-		case Browser: return m_hasBrowser && w >= 110 ? QRectF(w - 78, h - 40, 32, 32) : QRectF();
+		case Like: return w >= 84 ? QRectF(w - 78, h - 40, 32, 32) : QRectF();
+		case Browser: return m_hasBrowser && w >= 130 ? QRectF(w - 116, h - 40, 32, 32) : QRectF();
 		default: return {};
 	}
 }
 
 WallTile::Zone WallTile::zoneAt(const QPointF &pos) const
 {
-	for (Zone zone : { Check, Download, Browser }) {
-		if (zoneRect(zone).adjusted(-3, -3, 3, 3).contains(pos)) {
+	for (Zone zone : { Check, Download, Like, Browser }) {
+		if (!zoneRect(zone).isEmpty() && zoneRect(zone).adjusted(-3, -3, 3, 3).contains(pos)) {
 			return zone;
 		}
 	}
@@ -154,7 +168,17 @@ void WallTile::paintEvent(QPaintEvent *event)
 	const bool hasPicture = !m_pixmap.isNull();
 	if (hasPicture) {
 		updateCache();
-		painter.drawPixmap(0, 0, m_cache);
+		if (!m_frame.isNull()) {
+			QPainterPath clip;
+			clip.addRoundedRect(r, TILE_RADIUS, TILE_RADIUS);
+			painter.save();
+			painter.setClipPath(clip);
+			const QSizeF size = QSizeF(m_frame.size()).scaled(r.size(), Qt::KeepAspectRatioByExpanding);
+			painter.drawPixmap(QRectF((r.width() - size.width()) / 2, (r.height() - size.height()) / 4, size.width(), size.height()), m_frame, QRectF(m_frame.rect()));
+			painter.restore();
+		} else {
+			painter.drawPixmap(0, 0, m_cache);
+		}
 	} else {
 		painter.setPen(Qt::NoPen);
 		painter.setBrush(c.surf);
@@ -180,7 +204,7 @@ void WallTile::paintEvent(QPaintEvent *event)
 		painter.fillPath(clip, gradient);
 	}
 
-	const qreal buttons = m_hover ? (zoneRect(Browser).isEmpty() ? 48 : 86) : (m_saved ? 40 : 10);
+	const qreal buttons = m_hover ? (zoneRect(Browser).isEmpty() ? (zoneRect(Like).isEmpty() ? 48 : 86) : 124) : 10 + (m_saved ? 28 : 0) + (m_liked ? 28 : 0);
 	const QRectF textRect(10, r.height() - 38, r.width() - 10 - buttons, 28);
 	if (showTitle) {
 		painter.setPen(Qt::white);
@@ -192,6 +216,12 @@ void WallTile::paintEvent(QPaintEvent *event)
 
 	// Kind (VIDEO, GIF...) and number of pictures of a gallery
 	qreal x = 8;
+	if (m_marked) {
+		const QRectF b(x, 8, 20, 20);
+		drawPill(painter, b, QColor("#ffc83d"));
+		drawIcon69(painter, "starFull", b.adjusted(3.5, 3, -3.5, -4), QColor("#3a2a00"), 1.5);
+		x += 25;
+	}
 	for (const QString &badge : { m_badge, m_counter }) {
 		if (badge.isEmpty()) {
 			continue;
@@ -233,6 +263,11 @@ void WallTile::paintEvent(QPaintEvent *event)
 
 	// Buttons
 	if (m_hover) {
+		const QRectF like = zoneRect(Like);
+		if (!like.isEmpty()) {
+			drawPill(painter, like, m_zone == Like ? QColor(255, 255, 255, 90) : QColor(0, 0, 0, 150));
+			drawIcon69(painter, m_liked ? "heartFull" : "heart", like.adjusted(7, 7, -7, -7), m_liked ? QColor("#ff5b7f") : QColor(Qt::white));
+		}
 		const QRectF browser = zoneRect(Browser);
 		if (!browser.isEmpty()) {
 			drawPill(painter, browser, m_zone == Browser ? QColor(255, 255, 255, 90) : QColor(0, 0, 0, 150));
@@ -241,10 +276,19 @@ void WallTile::paintEvent(QPaintEvent *event)
 		const QRectF download = zoneRect(Download);
 		drawPill(painter, download, m_saved ? QColor("#2f9e5b") : (m_zone == Download ? mixColors(c.accent, Qt::white, 0.15) : c.accent));
 		drawIcon69(painter, m_saved ? "check" : "download", download.adjusted(7, 7, -7, -7), m_saved ? QColor(Qt::white) : c.onAccent, 2.2);
-	} else if (m_saved) {
-		const QRectF saved(r.width() - 30, r.height() - 30, 22, 22);
-		drawPill(painter, saved, QColor("#2f9e5b"));
-		drawIcon69(painter, "check", saved.adjusted(5, 5, -5, -5), Qt::white, 3);
+	} else {
+		qreal right = r.width() - 30;
+		if (m_saved) {
+			const QRectF saved(right, r.height() - 30, 22, 22);
+			drawPill(painter, saved, QColor("#2f9e5b"));
+			drawIcon69(painter, "check", saved.adjusted(5, 5, -5, -5), Qt::white, 3);
+			right -= 26;
+		}
+		if (m_liked) {
+			const QRectF liked(right, r.height() - 30, 22, 22);
+			drawPill(painter, liked, QColor(0, 0, 0, 160));
+			drawIcon69(painter, "heartFull", liked.adjusted(4.5, 4.5, -4.5, -4.5), QColor("#ff5b7f"));
+		}
 	}
 
 	// Download progress
@@ -278,6 +322,7 @@ void WallTile::leaveEvent(QEvent *event)
 	m_hover = false;
 	m_zone = None;
 	update();
+	emit left();
 }
 
 void WallTile::mouseMoveEvent(QMouseEvent *event)
@@ -321,6 +366,8 @@ void WallTile::mouseReleaseEvent(QMouseEvent *event)
 		if (!m_saved) {
 			emit downloadRequested();
 		}
+	} else if (zone == Like && !ctrl) {
+		emit likeRequested();
 	} else if (zone == Browser && !ctrl) {
 		emit browserRequested();
 	} else {

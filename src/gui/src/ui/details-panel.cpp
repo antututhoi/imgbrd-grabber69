@@ -13,10 +13,13 @@
 #include <QScrollBar>
 #include <QTimer>
 #include <QVBoxLayout>
+#include <functional>
+#include "extras69.h"
 #include "functions.h"
 #include "models/image.h"
 #include "models/profile.h"
 #include "models/site.h"
+#include "site-extras.h"
 #include "tag-context-menu.h"
 #include "ui/tag-cloud.h"
 #include "ui/ui-colors.h"
@@ -107,9 +110,12 @@ DetailsPanel::DetailsPanel(Profile *profile, QWidget *parent)
 	};
 	m_buttonPicture = addMode(tr("Picture"));
 	m_buttonPage = addMode(tr("Page tags"));
+	m_buttonComments = addMode(tr("Comments"));
+	m_buttonComments->hide();
 	m_buttonPicture->setChecked(true);
-	connect(m_buttonPicture, &QPushButton::clicked, this, [this]() { m_pageMode = false; refresh(); });
-	connect(m_buttonPage, &QPushButton::clicked, this, [this]() { m_pageMode = true; refresh(); });
+	connect(m_buttonPicture, &QPushButton::clicked, this, [this]() { setMode(Picture); });
+	connect(m_buttonPage, &QPushButton::clicked, this, [this]() { setMode(PageTags); });
+	connect(m_buttonComments, &QPushButton::clicked, this, [this]() { setMode(Comments); });
 	layout->addLayout(modes);
 
 	m_scroll = new QScrollArea(this);
@@ -140,11 +146,13 @@ DetailsPanel::DetailsPanel(Profile *profile, QWidget *parent)
 	actions->setSpacing(6);
 	m_download = new QPushButton(tr("Download"), m_actions);
 	m_download->setObjectName("mainAction");
+	m_like = new QPushButton(m_actions);
+	m_like->setToolTip(tr("Like"));
 	m_openImage = new QPushButton(m_actions);
 	m_openImage->setToolTip(tr("Open the picture"));
 	m_browser = new QPushButton(m_actions);
 	m_browser->setToolTip(tr("Open in browser"));
-	for (QPushButton *button : { m_download, m_openImage, m_browser }) {
+	for (QPushButton *button : { m_download, m_like, m_openImage, m_browser }) {
 		button->setFocusPolicy(Qt::NoFocus);
 		actions->addWidget(button, button == m_download ? 1 : 0);
 	}
@@ -155,6 +163,13 @@ DetailsPanel::DetailsPanel(Profile *profile, QWidget *parent)
 	m_hint->setWordWrap(true);
 	column->addWidget(m_hint);
 
+	m_comments = new QLabel(content);
+	m_comments->setWordWrap(true);
+	m_comments->setTextFormat(Qt::RichText);
+	m_comments->setTextInteractionFlags(Qt::TextSelectableByMouse);
+	m_comments->hide();
+	column->addWidget(m_comments);
+
 	m_tags = new TagCloud(profile, content);
 	column->addWidget(m_tags);
 	column->addStretch(1);
@@ -162,17 +177,25 @@ DetailsPanel::DetailsPanel(Profile *profile, QWidget *parent)
 	layout->addWidget(m_scroll, 1);
 
 	auto openImage = [this]() {
-		if (m_tab != nullptr && m_image != nullptr) {
-			m_tab->openImage(m_image);
+		if (!m_image.isNull() && !m_locked) {
+			emit this->openImage(m_image);
 		}
 	};
 	connect(m_picture, &PictureBox::clicked, this, openImage);
 	connect(m_openImage, &QPushButton::clicked, this, openImage);
 	connect(m_download, &QPushButton::clicked, this, [this]() {
-		if (m_tab != nullptr && m_image != nullptr) {
-			m_tab->saveImage(m_image);
+		if (!m_image.isNull()) {
+			emit saveImage(m_image);
 		}
 	});
+	connect(m_like, &QPushButton::clicked, this, [this]() {
+		if (!m_image.isNull()) {
+			Extras69 *extras = Extras69::get(m_profile);
+			extras->setLiked(m_image, !extras->isLiked(m_image));
+		}
+	});
+	connect(Extras69::get(profile), &Extras69::likedChanged, this, &DetailsPanel::refreshIcons);
+	connect(Extras69::get(profile), &Extras69::tagsChanged, this, &DetailsPanel::refresh);
 	connect(m_browser, &QPushButton::clicked, this, [this]() {
 		if (m_image != nullptr) {
 			QDesktopServices::openUrl(m_image->pageUrl());
@@ -198,6 +221,8 @@ void DetailsPanel::refreshIcons()
 	m_download->setIcon(icon69("download", c.onAccent));
 	m_openImage->setIcon(icon69("image"));
 	m_browser->setIcon(icon69("browser"));
+	const bool liked = !m_image.isNull() && Extras69::get(m_profile)->isLiked(m_image);
+	m_like->setIcon(liked ? icon69("heartFull", QColor("#ff5b7f")) : icon69("heart"));
 }
 
 void DetailsPanel::changeEvent(QEvent *event)
@@ -211,8 +236,87 @@ void DetailsPanel::changeEvent(QEvent *event)
 	QWidget::changeEvent(event);
 }
 
+void DetailsPanel::setMode(Mode mode)
+{
+	m_mode = mode;
+	(mode == Picture ? m_buttonPicture : (mode == PageTags ? m_buttonPage : m_buttonComments))->setChecked(true);
+	m_scroll->verticalScrollBar()->setValue(0);
+	refresh();
+}
+
+void DetailsPanel::setPage(QWidget *page)
+{
+	if (m_page == page) {
+		return;
+	}
+	auto *tab = qobject_cast<SearchTab*>(page);
+	if (tab == nullptr) {
+		tabChanged(nullptr);
+	}
+	m_page = page;
+}
+
+void DetailsPanel::lockImage(const QSharedPointer<Image> &img, const QPixmap &pixmap)
+{
+	const bool same = m_image == img;
+	m_locked = true;
+	m_hoverTimer->stop();
+	m_image = img;
+	m_pixmap = pixmap;
+	if (m_mode == PageTags) {
+		setMode(Picture);
+	} else {
+		refresh();
+	}
+	if (!same) {
+		m_scroll->verticalScrollBar()->setValue(0);
+	}
+}
+void DetailsPanel::unlockImage()
+{
+	m_locked = false;
+	refresh();
+}
+
+// Comments are only asked when they are looked at
+void DetailsPanel::loadComments()
+{
+	if (m_image.isNull() || m_commentsOf == m_image.data()) {
+		return;
+	}
+	const auto img = m_image;
+	m_commentsOf = img.data();
+	m_comments->setText(tr("Loading the comments..."));
+	SiteExtras::comments(img, this, [this, img](bool ok, const QList<SiteComment> &comments) {
+		if (img != m_image) {
+			return;
+		}
+		if (!ok) {
+			m_comments->setText(tr("The site did not send the comments. Some sites need an account (Options > Sources)."));
+			return;
+		}
+		if (comments.isEmpty()) {
+			m_comments->setText(tr("No comments."));
+			return;
+		}
+		const UiColors &c = uiColors();
+		QString html;
+		for (const SiteComment &comment : comments) {
+			html += QStringLiteral("<p style='margin:0 0 3px 0'><b style='color:%1'>%2</b> <span style='color:%3; font-size:8pt'>%4%5</span></p><p style='margin:0 0 14px 0'>%6</p>")
+				.arg(c.accent.name(), comment.author.isEmpty() ? tr("Anonymous") : comment.author.toHtmlEscaped(), c.dim.name(), comment.date.toHtmlEscaped(),
+					comment.score != 0 ? QStringLiteral(" · ") + (comment.score > 0 ? "+" : "") + QString::number(comment.score) : QString(),
+					comment.body.toHtmlEscaped().replace("\n", "<br/>"));
+		}
+		m_comments->setText(html);
+	});
+}
+
 void DetailsPanel::tabChanged(SearchTab *tab)
 {
+	if (tab != nullptr && m_tab == tab && m_page == tab) {
+		return;
+	}
+	m_page = tab;
 	if (m_tagsConnection) {
 		disconnect(m_tagsConnection);
 	}
@@ -251,7 +355,7 @@ void DetailsPanel::tabChanged(SearchTab *tab)
 
 void DetailsPanel::hoverImage(const QSharedPointer<Image> &img, const QPixmap &pixmap)
 {
-	if (sender() != m_tab || !isVisible()) {
+	if (m_locked || sender() != m_page || !isVisible()) {
 		return;
 	}
 	m_nextImage = img;
@@ -262,13 +366,13 @@ void DetailsPanel::hoverImage(const QSharedPointer<Image> &img, const QPixmap &p
 void DetailsPanel::showHovered()
 {
 	// Only if the mouse is still over the pictures, not on its way to this panel
-	if (m_nextImage.isNull() || rect().contains(mapFromGlobal(QCursor::pos()))) {
+	if (m_locked || m_nextImage.isNull() || rect().contains(mapFromGlobal(QCursor::pos()))) {
 		return;
 	}
 	const bool same = m_image == m_nextImage;
 	m_image = m_nextImage;
 	m_pixmap = m_tab != nullptr ? m_tab->pictureOf(m_image) : m_nextPixmap;
-	if (!m_pageMode) {
+	if (m_mode != PageTags) {
 		refresh();
 		if (!same) {
 			m_scroll->verticalScrollBar()->setValue(0);
@@ -292,27 +396,39 @@ void DetailsPanel::updatePicture()
 void DetailsPanel::refresh()
 {
 	const QList<Tag> pageTags = m_tab != nullptr ? m_tab->results() : QList<Tag>();
-	const bool picture = !m_pageMode && !m_image.isNull();
+	m_buttonPage->setVisible(m_tab != nullptr);
+	const bool canComment = !m_image.isNull() && m_image->id() != 0 && !m_image->isGallery() && SiteExtras::hasComments(m_image->parentSite());
+	m_buttonComments->setVisible(canComment);
+	const bool comments = m_mode == Comments && canComment;
+	const bool picture = m_mode != PageTags && !m_image.isNull();
 
 	m_picture->setVisible(picture);
 	m_title->setVisible(picture);
 	m_info->setVisible(picture);
 	m_actions->setVisible(picture);
 	m_hint->setVisible(!picture);
+	m_comments->setVisible(comments);
+	m_tags->setVisible(!comments);
 	m_tags->setActive(m_tab != nullptr ? m_tab->tags().split(' ', Qt::SkipEmptyParts) : QStringList());
 
 	if (!picture) {
 		if (pageTags.isEmpty()) {
 			m_hint->setText(tr("Search something, then move the mouse over a picture to see its details and tags here."));
 		} else {
-			m_hint->setText(m_pageMode ? tr("Tags on this page") : tr("Move the mouse over a picture to see its details. Tags on this page:"));
+			m_hint->setText(m_mode == PageTags ? tr("Tags on this page") : tr("Move the mouse over a picture to see its details. Tags on this page:"));
 		}
 		m_tags->setTags(pageTags);
 		return;
 	}
 
 	const QSize size = m_image->size();
+	m_picture->setVisible(!m_locked); // the viewer already shows it
 	m_picture->setPixmap(m_pixmap, size);
+	m_openImage->setVisible(!m_locked);
+	refreshIcons();
+	if (comments) {
+		loadComments();
+	}
 
 	const QString name = m_image->name();
 	m_title->setText(!name.isEmpty() ? name : (m_image->id() != 0 ? QStringLiteral("#%1").arg(m_image->id()) : m_image->parentSite()->name()));
@@ -364,28 +480,55 @@ void DetailsPanel::changeSearch(const QString &tag, const QString &prefix)
 
 void DetailsPanel::tagMenu(const QString &tag)
 {
-	if (m_tab == nullptr) {
+	if (m_tab == nullptr && m_image.isNull()) {
 		return;
 	}
-	const QList<Tag> tags = !m_pageMode && !m_image.isNull() ? m_image->tags() : m_tab->results();
-	TagContextMenu menu(tag, tags, QUrl(), m_profile, m_tab->loadSites(), false, this);
+	const QList<Tag> tags = m_mode != PageTags && !m_image.isNull() ? m_image->tags() : (m_tab != nullptr ? m_tab->results() : QList<Tag>());
+	const QList<Site*> sites = m_tab != nullptr ? m_tab->loadSites() : QList<Site*> { m_image->parentSite() };
+	TagContextMenu menu(tag, tags, QUrl(), m_profile, sites, false, this);
 	connect(&menu, &TagContextMenu::openNewTab, this, [this, tag]() { emit openInNewTab(tag); });
 
 	QAction *first = menu.actions().isEmpty() ? nullptr : menu.actions().first();
-	const QStringList search = m_tab->tags().split(' ', Qt::SkipEmptyParts);
+	const QStringList search = m_tab == nullptr ? QStringList() : m_tab->tags().split(' ', Qt::SkipEmptyParts);
 	auto insert = [&](const QString &icon, const QString &text, const QString &prefix) {
 		auto *action = new QAction(icon69(icon, uiColors().text), text, &menu);
 		connect(action, &QAction::triggered, this, [this, tag, prefix]() { changeSearch(tag, prefix); }, Qt::QueuedConnection);
 		menu.insertAction(first, action);
 	};
-	if (!search.contains(tag)) {
-		insert("plus", tr("Add to this search"), "");
-	} else {
-		insert("close", tr("Remove from this search"), "remove");
+	Site *site = m_mode != PageTags && !m_image.isNull() ? m_image->parentSite() : (sites.isEmpty() ? nullptr : sites.first());
+	if (site != nullptr) {
+		Tag full(tag);
+		for (const Tag &known : tags) {
+			if (known.text() == tag) {
+				full = known;
+			}
+		}
+		auto *preview = new QAction(icon69("image", uiColors().text), tr("Preview..."), &menu);
+		connect(preview, &QAction::triggered, this, [this, full, site]() { emit previewTag(full, site); }, Qt::QueuedConnection);
+		menu.insertAction(first, preview);
+		menu.insertSeparator(first);
 	}
-	if (!search.contains("-" + tag)) {
-		insert("minus", tr("Exclude from this search"), "-");
+	if (m_tab != nullptr) {
+		if (!search.contains(tag)) {
+			insert("plus", tr("Add to this search"), "");
+		} else {
+			insert("close", tr("Remove from this search"), "remove");
+		}
+		if (!search.contains("-" + tag)) {
+			insert("minus", tr("Exclude from this search"), "-");
+		}
+		menu.insertSeparator(first);
 	}
+	Extras69 *extras = Extras69::get(m_profile);
+	auto insertToggle = [&](const QString &icon, const QString &text, const std::function<void()> &action) {
+		auto *item = new QAction(icon69(icon, uiColors().text), text, &menu);
+		connect(item, &QAction::triggered, this, action, Qt::QueuedConnection);
+		menu.insertAction(first, item);
+	};
+	const bool marked = extras->markedTags().contains(tag);
+	const bool pinned = extras->pinnedTags().contains(tag);
+	insertToggle(marked ? "starFull" : "star", marked ? tr("Don't mark this tag anymore") : tr("Mark pictures with this tag"), [=]() { extras->setMarked(tag, !marked); });
+	insertToggle("pin", pinned ? tr("Unpin this tag") : tr("Pin under the search field"), [=]() { extras->setPinned(tag, !pinned); });
 	menu.insertSeparator(first);
 	menu.exec(QCursor::pos());
 	refresh(); // a tag can have become a favorite, blacklisted...

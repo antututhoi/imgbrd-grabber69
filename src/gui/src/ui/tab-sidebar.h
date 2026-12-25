@@ -28,6 +28,10 @@ class TabSidebar : public QWidget
 		void newTab();
 		void contextMenu(SearchTab *tab);
 		void moved();
+		void manage();
+		void sortTabs(int sort); // TabManager::Sort
+		void closeDuplicates();
+		void randomTab();
 
 	protected:
 		bool eventFilter(QObject *object, QEvent *event) override;

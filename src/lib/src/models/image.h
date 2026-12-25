@@ -4,6 +4,7 @@
 #include <QMap>
 #include <QMetaType>
 #include <QObject>
+#include <QPointer>
 #include <QString>
 #include "image-size.h"
 #include "loader/downloadable.h"
@@ -143,7 +144,7 @@ class Image : public QObject, public Downloadable
 
 	private:
 		Profile *m_profile;
-		Page *m_parent = nullptr;
+		QPointer<Page> m_parent; // 69: a liked picture can live longer than its page
 		QUrl m_url;
 		QString m_extension;
 		QUrl m_pageUrl;

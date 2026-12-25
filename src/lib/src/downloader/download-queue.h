@@ -23,6 +23,8 @@ class DownloadQueue : public QObject
 		void add(Queue queue, ImageDownloader *downloader);
 
 	signals:
+		void added(ImageDownloader *downloader); // 69: for the list of downloads
+		void started(ImageDownloader *downloader);
 		void finished();
 
 	protected slots:

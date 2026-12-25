@@ -37,6 +37,16 @@
 #include "models/profile.h"
 #include "monitoring/monitor-manager.h"
 #include "progress-bar-delegate.h"
+#include <QCheckBox>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QListView>
+#include <QPushButton>
+#include <QVBoxLayout>
+#include "downloader/download-queue.h"
+#include "tabs/download-activity.h"
+#include "tabs/group-card-delegate.h"
+#include "ui/ui-colors.h"
 
 
 DownloadsTab::DownloadsTab(Profile *profile, DownloadQueue *downloadQueue, MainWindow *parent)
@@ -75,6 +85,103 @@ DownloadsTab::DownloadsTab(Profile *profile, DownloadQueue *downloadQueue, MainW
 	connect(m_saveLinkList, &QTimer::timeout, this, &DownloadsTab::saveLinkListDefault);
 
 	m_finishedSoundEffect.setSource(QUrl(":/sounds/finished.wav"));
+
+	if (isWorkspace(m_settings)) {
+		setupWorkspace();
+	}
+}
+
+// 69: two pages, "Files" (every file with its progress) and "Lists" (the original groups and single files, as cards)
+void DownloadsTab::setupWorkspace()
+{
+	auto *layout = qobject_cast<QVBoxLayout*>(this->layout());
+	auto *top = new QHBoxLayout();
+	auto *title = new QLabel(tr("Downloads"), this);
+	title->setObjectName("panelTitle");
+	top->addWidget(title);
+	top->addSpacing(10);
+	const QStringList names { tr("Files"), tr("Lists") };
+	for (int i = 0; i < names.count(); ++i) {
+		auto *button = new QPushButton(names[i], this);
+		button->setObjectName("segment");
+		button->setCheckable(true);
+		button->setFocusPolicy(Qt::NoFocus);
+		button->setMinimumWidth(90);
+		connect(button, &QPushButton::clicked, this, [this, i]() { showPage(i); });
+		m_pageButtons.append(button);
+		top->addWidget(button);
+	}
+	top->addStretch(1);
+	auto *tables = new QCheckBox(tr("Tables"), this);
+	tables->setObjectName("tablesSwitch");
+	tables->setToolTip(tr("Show the lists as tables, to edit the values"));
+	tables->setChecked(m_settings->value("Extras/downloadTables", false).toBool());
+	connect(tables, &QCheckBox::toggled, this, &DownloadsTab::setTables);
+	top->addWidget(tables);
+
+	// The original widgets become the second page
+	m_listsPage = new QWidget(this);
+	auto *lists = new QVBoxLayout(m_listsPage);
+	lists->setContentsMargins(0, 0, 0, 0);
+	layout->removeWidget(ui->splitter);
+	layout->removeWidget(ui->widgetDownloadButtons);
+	lists->addWidget(ui->splitter, 1);
+	lists->addWidget(ui->widgetDownloadButtons);
+
+	m_activity = new DownloadActivity(m_profile, m_downloadQueue, this);
+	connect(m_activity, &DownloadActivity::activeChanged, this, &DownloadsTab::activeChanged);
+	connect(m_activity, &DownloadActivity::openImage, this, &DownloadsTab::openImage);
+
+	layout->addLayout(top);
+	layout->addWidget(m_activity, 1);
+	layout->addWidget(m_listsPage, 1);
+
+	auto makeCards = [this](QTableView *table, GroupCardDelegate *delegate) {
+		auto *view = new QListView(this);
+		view->setObjectName("cardList");
+		view->setModel(table->model());
+		view->setSelectionModel(table->selectionModel());
+		view->setSelectionMode(QAbstractItemView::ExtendedSelection);
+		view->setItemDelegate(delegate);
+		view->setMouseTracking(true);
+		view->setEditTriggers(QAbstractItemView::NoEditTriggers);
+		view->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+		view->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+		table->parentWidget()->layout()->addWidget(view);
+		return view;
+	};
+	m_groupCards = makeCards(ui->tableBatchGroups, new GroupCardDelegate(&m_groupBatchs, this));
+	m_groupCards->setContextMenuPolicy(Qt::CustomContextMenu);
+	connect(m_groupCards, &QListView::customContextMenuRequested, this, &DownloadsTab::batchDownloadsTableContextMenu);
+	m_imageCards = makeCards(ui->tableBatchUniques, new GroupCardDelegate(&m_batchs, this));
+	auto *deleteGroups = new QShortcut(QKeySequence::Delete, m_groupCards);
+	deleteGroups->setContext(Qt::WidgetWithChildrenShortcut);
+	connect(deleteGroups, &QShortcut::activated, this, &DownloadsTab::batchClearSelGroups);
+	auto *deleteImages = new QShortcut(QKeySequence::Delete, m_imageCards);
+	deleteImages->setContext(Qt::WidgetWithChildrenShortcut);
+	connect(deleteImages, &QShortcut::activated, this, &DownloadsTab::batchClearSelUniques);
+
+	setTables(tables->isChecked());
+	showPage(0);
+}
+
+void DownloadsTab::showPage(int page)
+{
+	for (int i = 0; i < m_pageButtons.count(); ++i) {
+		m_pageButtons[i]->setChecked(i == page);
+	}
+	m_activity->setVisible(page == 0);
+	m_listsPage->setVisible(page == 1);
+	findChild<QCheckBox*>("tablesSwitch")->setVisible(page == 1);
+}
+
+void DownloadsTab::setTables(bool tables)
+{
+	m_settings->setValue("Extras/downloadTables", tables);
+	ui->tableBatchGroups->setVisible(tables);
+	ui->tableBatchUniques->setVisible(tables);
+	m_groupCards->setVisible(!tables);
+	m_imageCards->setVisible(!tables);
 }
 
 DownloadsTab::~DownloadsTab()
@@ -112,7 +219,7 @@ void DownloadsTab::closeEvent(QCloseEvent *event)
 
 void DownloadsTab::batchDownloadsTableContextMenu(const QPoint &pos)
 {
-	auto index = ui->tableBatchGroups->indexAt(pos);
+	auto index = m_groupCards != nullptr && sender() == m_groupCards ? m_groupCards->indexAt(pos) : ui->tableBatchGroups->indexAt(pos);
 	if (!index.isValid()) {
 		return;
 	}
@@ -328,6 +435,10 @@ void DownloadsTab::batchAddGroup(const DownloadQueryGroup &values)
 }
 void DownloadsTab::updateGroupCount()
 {
+	if (!m_pageButtons.isEmpty()) {
+		const int lists = m_groupBatchs.count() + m_batchs.count();
+		m_pageButtons[1]->setText(lists > 0 ? tr("Lists (%1)").arg(lists) : tr("Lists"));
+	}
 	int groups = 0;
 	for (const auto &batch : m_groupBatchs) {
 		groups += batch.total;
@@ -345,6 +456,7 @@ void DownloadsTab::batchAddUnique(const DownloadQueryImage &query, bool save)
 
 	m_batchs.append(query);
 	m_batchsModel->inserted(m_batchs.count() - 1);
+	updateGroupCount();
 
 	if (save) {
 		saveLinkListLater();
@@ -948,6 +1060,8 @@ void DownloadsTab::getAllGetImage(const BatchDownloadImage &download, int siteId
 	connect(imgDownloader, &ImageDownloader::saved, this, &DownloadsTab::getAllGetImageSaved, Qt::UniqueConnection);
 	connect(imgDownloader, &ImageDownloader::downloadProgress, this, &DownloadsTab::getAllProgress, Qt::UniqueConnection);
 	m_getAllImageDownloaders[img] = imgDownloader;
+	emit m_downloadQueue->added(imgDownloader); // 69: shown in the list of files
+	emit m_downloadQueue->started(imgDownloader);
 	imgDownloader->save();
 }
 

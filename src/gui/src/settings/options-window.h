@@ -143,6 +143,7 @@ class OptionsWindow : public QDialog
 		void settingsChanged();
 
 	private:
+		class ExtrasPage *m_extrasPage = nullptr; // 69
 		Ui::OptionsWindow *ui;
 		Profile *m_profile;
 		ThemeLoader *m_themeLoader;

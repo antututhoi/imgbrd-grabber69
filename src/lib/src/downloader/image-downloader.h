@@ -26,6 +26,7 @@ class ImageDownloader : public QObject
 		ImageDownloader(Profile *profile, QSharedPointer<Image> img, QStringList paths, int count, bool addMd5, bool startCommands, QObject *parent = nullptr, bool rotate = true, bool force = false, Image::Size size = Image::Size::Unknown, bool postSave = true, bool forceExisting = false);
 		~ImageDownloader() override;
 		bool isRunning() const;
+		const QSharedPointer<Image> &image() const { return m_image; }
 		void setSize(Image::Size size);
 		void setBlacklist(Blacklist *blacklist);
 

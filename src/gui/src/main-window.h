@@ -21,6 +21,9 @@ namespace Ui
 class SearchTab;
 class DetailsPanel;
 class FavoritesTab;
+class InlineViewer;
+class LikedTab;
+class LockScreen;
 class NavRail;
 class QDockWidget;
 class RailButton;
@@ -90,6 +93,7 @@ class MainWindow : public QMainWindow
 		void tabNext();
 		void tabPrev();
 		void setCurrentTab(QWidget *widget);
+		void openViewer(const QList<QSharedPointer<Image>> &images, const QSharedPointer<Image> &image, SearchTab *tab); // 69
 		// Tag list
 		void loadMd5(const QString &path, bool newTab = true, bool background = true, bool save = true, SearchTab *source = nullptr);
 		void loadTag(const QString &tag, bool newTab = true, bool background = true, bool save = true, SearchTab *source = nullptr);
@@ -125,6 +129,10 @@ class MainWindow : public QMainWindow
 		void goToSearch();
 		void sidebarMenu(SearchTab *tab);
 		QByteArray layoutState();
+		void setTabOrder(const QList<SearchTab*> &tabs);
+		void saveImage(const QSharedPointer<Image> &img);
+		QList<SearchTab*> orderedTabs() const;
+		bool eventFilter(QObject *object, QEvent *event) override;
 
 	private:
 		Profile *m_profile;
@@ -166,6 +174,10 @@ class MainWindow : public QMainWindow
 		DetailsPanel *m_details = nullptr;
 		QDockWidget *m_tabsDock = nullptr, *m_detailsDock = nullptr;
 		QPointer<SearchTab> m_lastSearchTab;
+		RailButton *m_railLiked = nullptr, *m_railLock = nullptr;
+		LikedTab *m_likedTab = nullptr;
+		InlineViewer *m_viewer = nullptr;
+		LockScreen *m_lock = nullptr;
 };
 
 #endif // MAIN_WINDOW_H

@@ -37,6 +37,9 @@ class ImagePreview : public QObject
 		void setDownloadProgress(qint64 v1, qint64 v2);
 		void saveImage(); // 69: download unless we already have it
 		void refreshSaved();
+		void refreshExtras();
+		void toggleLike();
+		bool applyHide(); // returns true if the picture is hidden by the switches
 
 	protected:
 		void showLoadingMessage();
@@ -44,6 +47,7 @@ class ImagePreview : public QObject
 
 	public:
 		WallTile *tile() const;
+		bool isHidden() const;
 		const QSharedPointer<Image> &image() const;
 
 	protected slots:
@@ -61,6 +65,7 @@ class ImagePreview : public QObject
 		void toggled(bool toggle, bool range);
 		void hovered();
 		void pixmapChanged();
+		void downloaded();
 
 	private:
 		QSharedPointer<Image> m_image;

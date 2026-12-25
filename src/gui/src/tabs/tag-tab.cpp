@@ -5,6 +5,7 @@
 #include <QMessageBox>
 #include <QRegularExpression>
 #include <QSettings>
+#include <QTimer>
 #include <ui_tag-tab.h>
 #include "downloader/download-query-group.h"
 #include "models/api/api.h"
@@ -14,8 +15,12 @@
 #include "models/site.h"
 #include "monitoring/monitor.h"
 #include "monitoring/monitor-manager.h"
+#include "extras69.h"
 #include "search-window.h"
+#include "ui/filter-popup.h"
+#include "ui/search-popup.h"
 #include "ui/text-edit.h"
+#include "ui/ui-colors.h"
 
 #define MONITOR_IMAGES_WARNING 10000
 
@@ -50,7 +55,13 @@ TagTab::TagTab(Profile *profile, DownloadQueue *downloadQueue, MainWindow *paren
 	ui_scrollAreaResults = ui->scrollAreaResults;
 
 	// Search fields
-	m_search = createAutocomplete();
+	const bool workspace = isWorkspace(m_settings);
+	m_search = createAutocomplete(!workspace);
+	if (workspace && m_settings->value("autocompletion", true).toBool()) {
+		m_search->setPlaceholderText(tr("Search tags..."));
+		auto *popup = new SearchPopup(m_search, m_profile, [this]() { return loadSites(); }, [this]() { return m_completion; });
+		connect(popup, &SearchPopup::search, this, [this](const QString &tags) { setTags(tags); });
+	}
 	m_postFiltering = createAutocomplete();
 	ui->layoutFields->insertWidget(2, m_search, 1);
 	ui->layoutPlus->addWidget(m_postFiltering, 1, 1, 1, 3);
@@ -78,6 +89,15 @@ TagTab::~TagTab()
 
 void TagTab::openSearchWindow()
 {
+	// 69: buttons for the usual filters; the original window is still behind "Advanced..."
+	if (isWorkspace(m_settings) && !m_selectedSources.isEmpty() && sender() == ui->buttonSearch) {
+		auto *popup = new FilterPopup(m_selectedSources.first(), m_search->toPlainText(), this);
+		connect(popup, &FilterPopup::search, this, [this](const QString &tags) { setTags(tags); });
+		connect(popup, &FilterPopup::advanced, this, [this]() { QTimer::singleShot(0, this, &TagTab::openSearchWindow); });
+		popup->showUnder(ui->buttonSearch);
+		return;
+	}
+
 	auto *sw = new SearchWindow(m_search->toPlainText(), m_profile, this);
 	connect(sw, SIGNAL(accepted(QString)), this, SLOT(setTags(QString)));
 	sw->show();
@@ -106,6 +126,16 @@ void TagTab::load()
 			search.prepend("md5:");
 		}
 	}
+
+	// 69: search history, without the tabs restored at the start
+	if (!m_restored) {
+		QStringList sites;
+		for (Site *site : loadSites()) {
+			sites.append(site->url());
+		}
+		Extras69::get(m_profile)->addSearch(search, sites);
+	}
+	m_restored = false;
 
 	const QStringList tags = search.split(" ", Qt::SkipEmptyParts);
 	if (ui->comboEndpoint->isVisible() && !ui->comboEndpoint->currentData().toString().isEmpty()) {
@@ -208,6 +238,7 @@ bool TagTab::read(const QJsonObject &json, bool preload)
 	for (auto tag : jsonTags) {
 		tags.append(tag.toString());
 	}
+	m_restored = true;
 	setTags(tags.join(' '), preload);
 
 	setLocked(json["isLocked"].toBool());

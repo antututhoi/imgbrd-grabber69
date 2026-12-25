@@ -6,6 +6,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QLocale>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -139,6 +140,25 @@ TabSidebar::TabSidebar(QTabWidget *tabs, QWidget *parent)
 	header->addWidget(title);
 	header->addWidget(m_count);
 	header->addStretch(1);
+	auto *more = new QPushButton(icon69("sort"), QString(), this);
+	more->setObjectName("sidebarMore");
+	more->setToolTip(tr("Sort and manage tabs"));
+	more->setFocusPolicy(Qt::NoFocus);
+	connect(more, &QPushButton::clicked, this, [this, more]() {
+		const QColor color = uiColors().text;
+		QMenu menu(this);
+		menu.addAction(icon69("all", color), tr("Tab manager..."), this, &TabSidebar::manage);
+		menu.addSeparator();
+		const QStringList sorts { tr("Sort A to Z"), tr("Sort by site"), tr("Most pictures first"), tr("Shuffle"), tr("Reverse") };
+		for (int i = 0; i < sorts.count(); ++i) {
+			menu.addAction(sorts[i], this, [this, i]() { emit sortTabs(i); });
+		}
+		menu.addSeparator();
+		menu.addAction(icon69("play", color), tr("Random tab"), this, &TabSidebar::randomTab);
+		menu.addAction(icon69("close", color), tr("Close duplicates"), this, &TabSidebar::closeDuplicates);
+		menu.exec(more->mapToGlobal(QPoint(0, more->height() + 4)));
+	});
+	header->addWidget(more);
 	header->addWidget(add);
 	layout->addLayout(header);
 
@@ -357,7 +377,10 @@ void TabSidebar::changeEvent(QEvent *event)
 	if (event->type() == QEvent::StyleChange) {
 		auto *add = findChild<QPushButton*>("sidebarAdd");
 		if (add != nullptr) {
-			QTimer::singleShot(0, add, [add]() { add->setIcon(icon69("plus")); });
+			QTimer::singleShot(0, this, [this, add]() {
+				add->setIcon(icon69("plus"));
+				findChild<QPushButton*>("sidebarMore")->setIcon(icon69("sort"));
+			});
 		}
 	}
 	QWidget::changeEvent(event);

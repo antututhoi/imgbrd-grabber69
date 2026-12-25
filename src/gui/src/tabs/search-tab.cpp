@@ -18,6 +18,7 @@
 #include "downloader/download-query-image.h"
 #include "downloader/download-queue.h"
 #include "downloader/image-downloader.h"
+#include "extras69.h"
 #include "filename/filename.h"
 #include "functions.h"
 #include "helpers.h"
@@ -32,6 +33,7 @@
 #include "models/site.h"
 #include "sources/sources-window.h"
 #include "tabs/image-preview.h"
+#include "ui/filter-popup.h"
 #include "ui/fixed-size-grid-layout.h"
 #include "ui/QBouton.h"
 #include "ui/text-edit.h"
@@ -135,6 +137,16 @@ void SearchTab::setupWorkspace()
 		m_wallSlider->setFixedWidth(110);
 		m_wallSlider->setToolTip(tr("Picture size (or Ctrl + mouse wheel)"));
 		connect(m_wallSlider, &QSlider::valueChanged, this, [this](int value) { setWallWidth(value); });
+		m_hideButton = new QPushButton(this);
+		m_hideButton->setObjectName("hideButton");
+		m_hideButton->setToolTip(tr("Hide some pictures (downloaded, AI, videos...)"));
+		m_hideButton->setFocusPolicy(Qt::NoFocus);
+		connect(m_hideButton, &QPushButton::clicked, this, [this]() {
+			auto *popup = new HidePopup(m_profile, this);
+			connect(popup, &HidePopup::changed, this, &SearchTab::applyHide);
+			popup->showUnder(m_hideButton);
+		});
+		fields->addWidget(m_hideButton);
 		fields->addSpacing(6);
 		fields->addWidget(m_wallSlider);
 	}
@@ -173,6 +185,7 @@ void SearchTab::setupWorkspace()
 	m_selectionBar->hide();
 
 	polishButtons();
+	applyHide();
 }
 
 // Clean icons instead of "<<" or "O&k"
@@ -218,7 +231,7 @@ void SearchTab::polishButtons()
 			}
 		}
 	}
-	setCompact(width() < 690);
+	setCompact(width() < 715);
 }
 
 // Icons instead of texts for the buttons at the bottom when there is no room
@@ -262,6 +275,28 @@ void SearchTab::setWallWidth(int width, bool save)
 	for (FixedSizeGridLayout *layout : qAsConst(m_layouts)) {
 		layout->setWall(width);
 	}
+}
+
+void SearchTab::applyHide()
+{
+	if (m_hideButton == nullptr) {
+		return;
+	}
+	int hidden = 0;
+	for (ImagePreview *preview : qAsConst(m_boutons)) {
+		hidden += preview->applyHide() ? 1 : 0;
+	}
+	for (FixedSizeGridLayout *layout : qAsConst(m_layouts)) {
+		layout->invalidate();
+	}
+
+	const bool active = HidePopup::anyActive(m_profile);
+	m_hideButton->setIcon(icon69(active ? "eyeOff" : "eye", active ? uiColors().onAccent : uiColors().onTonal));
+	m_hideButton->setIconSize(QSize(18, 18));
+	m_hideButton->setText(active && hidden > 0 ? QString::number(hidden) : QString());
+	m_hideButton->setProperty("active", active);
+	m_hideButton->style()->unpolish(m_hideButton);
+	m_hideButton->style()->polish(m_hideButton);
 }
 
 void SearchTab::updateSelection()
@@ -317,10 +352,11 @@ bool SearchTab::eventFilter(QObject *object, QEvent *event)
 						setProperty("polishing", false);
 					});
 				}
-			} else if (event->type() == QEvent::Resize && (width() < 690) != m_compact) {
-				setCompact(width() < 690);
+			} else if (event->type() == QEvent::Resize && (width() < 715) != m_compact) {
+				setCompact(width() < 715);
 			} else if (event->type() == QEvent::Show) {
 				setWallWidth(m_settings->value("Interface/wallWidth", 220).toInt(), false);
+				applyHide();
 			}
 		} else if (ui_scrollAreaResults != nullptr && event->type() == QEvent::Resize && object == ui_scrollAreaResults) {
 			QTimer::singleShot(0, this, &SearchTab::updateSelection);
@@ -467,6 +503,7 @@ void SearchTab::setTagsFromPages(const QMap<QString, QList<QSharedPointer<Page>>
 	std::sort(tagList.begin(), tagList.end(), sortTagsByCount);
 
 	m_tags = tagList;
+	Extras69::get(m_profile)->rememberTypes(tagList);
 	emit tagsChanged();
 }
 
@@ -608,14 +645,14 @@ void SearchTab::clear()
 	m_validImages.clear();
 }
 
-TextEdit *SearchTab::createAutocomplete()
+TextEdit *SearchTab::createAutocomplete(bool withCompleter)
 {
 	auto *ret = new TextEdit(m_profile, this);
 	connect(ret, &TextEdit::returnPressed, this, &SearchTab::load);
 	connect(ret, &TextEdit::addedFavorite, this, &SearchTab::setFavoriteImage);
 
 	// Add auto-complete if necessary
-	if (m_settings->value("autocompletion", true).toBool()) {
+	if (withCompleter && m_settings->value("autocompletion", true).toBool()) {
 		auto *completer = new QCompleter(m_completion, ret);
 		completer->setCaseSensitivity(Qt::CaseInsensitive);
 
@@ -771,6 +808,7 @@ void SearchTab::postLoading(Page *page, const QList<QSharedPointer<Image>> &imag
 	for (const auto &img : images) {
 		addResultsImage(img, page, merged);
 	}
+	applyHide();
 
 	// Re-enable endless loading if all sources have reached the last page
 	if (finished && page->isValid()) {
@@ -1411,6 +1449,19 @@ void SearchTab::openImage(const QSharedPointer<Image> &image)
 {
 	if (image->isGallery()) {
 		m_parent->addGalleryTab(image->parentSite(), image);
+		return;
+	}
+
+	// 69: viewer inside the window, with the pictures which are not hidden
+	if (m_workspace && m_settings->value("Extras/inlineViewer", true).toBool()) {
+		QList<QSharedPointer<Image>> visible;
+		for (const auto &img : qAsConst(m_images)) {
+			ImagePreview *preview = m_boutons.value(img.data(), nullptr);
+			if (img == image || preview == nullptr || !preview->isHidden()) {
+				visible.append(img);
+			}
+		}
+		m_parent->openViewer(visible, image, this);
 		return;
 	}
 

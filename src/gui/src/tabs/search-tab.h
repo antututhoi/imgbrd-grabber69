@@ -78,7 +78,7 @@ class SearchTab : public QWidget
 		void addHistory(const SearchQuery &query, int page, int ipp, int cols);
 		QStringList reasonsToFail(Page *page, const QStringList &completion = QStringList(), QString *meant = nullptr);
 		void clear();
-		TextEdit *createAutocomplete();
+		TextEdit *createAutocomplete(bool completer = true);
 		QWidget *createImageThumbnail();
 		FixedSizeGridLayout *createImagesLayout(QSettings *settings);
 		virtual void thumbnailContextMenu(QMenu *menu, const QSharedPointer<Image> &img);
@@ -99,6 +99,7 @@ class SearchTab : public QWidget
 		void setWallWidth(int width, bool save = true);
 		void updateSelection();
 		void selectAll();
+		void applyHide();
 		void addLayout(QLayout *layout, int row, int column);
 
 	public slots:
@@ -220,6 +221,7 @@ class SearchTab : public QWidget
 		QFrame *m_selectionBar = nullptr;
 		QLabel *m_selectionLabel = nullptr;
 		QSlider *m_wallSlider = nullptr;
+		QPushButton *m_hideButton = nullptr;
 
 		// UI stuff
 		TextEdit *m_postFiltering = nullptr;

@@ -17,6 +17,7 @@ DownloadQueue::DownloadQueue(int maxConcurrency, QObject *parent)
 void DownloadQueue::add(Queue queue, ImageDownloader *downloader)
 {
 	QVariant variant = QVariant::fromValue(downloader);
+	emit added(downloader);
 	m_queue->append(static_cast<int>(queue), variant);
 }
 
@@ -25,5 +26,6 @@ void DownloadQueue::dequeued(const QVariant &item)
 	ImageDownloader *downloader = item.value<ImageDownloader*>();
 	connect(downloader, &ImageDownloader::saved, m_queue, &ConcurrentMultiQueue::next);
 	connect(downloader, &ImageDownloader::saved, downloader, &ImageDownloader::deleteLater);
+	emit started(downloader);
 	downloader->save();
 }

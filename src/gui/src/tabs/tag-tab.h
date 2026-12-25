@@ -46,6 +46,7 @@ class TagTab : public SearchTab
 		void updateTitle() override;
 
 	private:
+		bool m_restored = false; // 69
 		TextEdit *m_search;
 };
 
