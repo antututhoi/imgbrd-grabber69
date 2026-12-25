@@ -1,6 +1,7 @@
 #include "utils/readable-color.h"
 #include "settings/options-window.h"
 #include "settings/extras-page.h"
+#include "extras69.h"
 #include "ui/ui-colors.h"
 #include <QButtonGroup>
 #include <QColorDialog>
@@ -1222,6 +1223,7 @@ void OptionsWindow::backupRestore()
 
 	settings->setValue("lastDirBackup", QDir::toNativeSeparators(path).section(QDir::separator(), 0, -2));
 	if (loadBackup(m_profile, path)) {
+		Extras69::get(m_profile)->reload(); // 69
 		QMessageBox::information(this, QObject::tr("Success"), tr("Backup restored successfully."));
 		emit settingsChanged();
 	} else {

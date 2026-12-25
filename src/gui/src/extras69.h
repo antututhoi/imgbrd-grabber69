@@ -32,6 +32,7 @@ class Extras69 : public QObject
 		};
 
 		static Extras69 *get(Profile *profile);
+		void reload(); // after a backup was restored
 
 		// Tags
 		const QStringList &markedTags() const;

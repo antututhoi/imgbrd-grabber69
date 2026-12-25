@@ -28,12 +28,28 @@ Extras69 *Extras69::get(Profile *profile)
 Extras69::Extras69(Profile *profile)
 	: QObject(profile), m_profile(profile)
 {
-	QSettings *settings = profile->getSettings();
+	m_searchTimer = new QTimer(this);
+	m_searchTimer->setSingleShot(true);
+	m_searchTimer->setInterval(400);
+	connect(m_searchTimer, &QTimer::timeout, this, &Extras69::saveSearches);
+	reload();
+}
+
+void Extras69::reload()
+{
+	m_searchTimer->stop();
+	m_searches.clear();
+	m_liked.clear();
+	m_likedKeys.clear();
+	m_likedUnknown.clear();
+	m_likedLoaded = false;
+
+	QSettings *settings = m_profile->getSettings();
 	m_marked = settings->value("Extras/markedTags").toString().split(' ', Qt::SkipEmptyParts);
 	m_pinned = settings->value("Extras/pinnedTags").toString().split(' ', Qt::SkipEmptyParts);
 	m_markedSet = QSet<QString>(m_marked.begin(), m_marked.end());
 
-	QFile file(profile->getPath() + "/69-searches.json");
+	QFile file(m_profile->getPath() + "/69-searches.json");
 	if (file.open(QFile::ReadOnly)) {
 		for (const auto &value : QJsonDocument::fromJson(file.readAll()).array()) {
 			const QJsonObject object = value.toObject();
@@ -49,11 +65,9 @@ Extras69::Extras69(Profile *profile)
 			}
 		}
 	}
-
-	m_searchTimer = new QTimer(this);
-	m_searchTimer->setSingleShot(true);
-	m_searchTimer->setInterval(400);
-	connect(m_searchTimer, &QTimer::timeout, this, &Extras69::saveSearches);
+	emit tagsChanged();
+	emit searchesChanged();
+	emit likedChanged({}, false);
 }
 
 

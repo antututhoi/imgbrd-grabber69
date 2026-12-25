@@ -104,6 +104,7 @@ include_directories("src/" "../lib/src/" "../lib/" "../cli/src/" ".." ".")
 
 # Windows specials
 if(WIN32)
+	add_definitions(-DNOMINMAX) # 69: the "min" and "max" macros of Windows.h break some Qt headers
 	file(GLOB_RECURSE WINEXTRAS_SOURCES "vendor/winextras/*.cpp")
 	set(SOURCES ${SOURCES} ${WINEXTRAS_SOURCES})
 	list(APPEND LIBS "dwmapi.lib")
