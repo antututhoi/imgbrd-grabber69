@@ -14,6 +14,7 @@ class WallTile : public QWidget
 
 	public:
 		explicit WallTile(QWidget *parent = nullptr);
+		~WallTile() override;
 		void setPixmap(const QPixmap &pixmap);
 		const QPixmap &pixmap() const;
 		void setError(bool error);

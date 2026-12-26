@@ -25,6 +25,7 @@ class HoverPlayer : public QObject
 		static bool canPlay(const QSharedPointer<Image> &img);
 		void hover(WallTile *tile, const QSharedPointer<Image> &img);
 		void leave(WallTile *tile);
+		static void forget(WallTile *tile); // it is being deleted
 
 	private:
 		explicit HoverPlayer(QObject *parent);

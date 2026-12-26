@@ -70,6 +70,7 @@ class ImagePreview : public QObject
 		void queueRequested(); // add to the Downloads page
 		void pixmapChanged();
 		void downloaded();
+		void gone(); // it is being deleted, but everything still works
 
 	private:
 		QSharedPointer<Image> m_image;

@@ -18,10 +18,23 @@
 static const qint64 MAX_SIZE = 40 * 1024 * 1024;
 
 
+static QPointer<HoverPlayer> s_player;
+
 HoverPlayer *HoverPlayer::instance()
 {
-	static HoverPlayer *player = new HoverPlayer(qApp);
-	return player;
+	if (s_player == nullptr) {
+		s_player = new HoverPlayer(qApp);
+	}
+	return s_player;
+}
+
+// A QPointer to a widget still points to it while Qt takes the widget apart. At that moment the next picture can be
+// under the mouse already, and stop() would write into the pixmap of the old one after it is gone.
+void HoverPlayer::forget(WallTile *tile)
+{
+	if (s_player != nullptr) {
+		s_player->leave(tile);
+	}
 }
 
 HoverPlayer::HoverPlayer(QObject *parent)

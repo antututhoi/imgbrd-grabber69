@@ -1,4 +1,5 @@
 #include "ui/wall-tile.h"
+#include "ui/hover-player.h"
 #include <QEvent>
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -22,6 +23,9 @@ QColor WallTile::s_savedColor("#35b8ff");
 QColor WallTile::s_likedColor("#ff5b7f");
 QStringList WallTile::s_buttons { "download", "like", "window", "browser" };
 
+
+WallTile::~WallTile()
+{ HoverPlayer::forget(this); }
 
 WallTile::WallTile(QWidget *parent)
 	: QWidget(parent)

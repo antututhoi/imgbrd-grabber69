@@ -44,6 +44,7 @@ class WallCursor : public QObject
 		QPointer<QScrollArea> m_area;
 		std::function<QList<ImagePreview*>()> m_previews;
 		QPointer<ImagePreview> m_current;
+		QMetaObject::Connection m_goneConnection;
 		bool m_frame = false;
 		QPoint m_mouse;
 };

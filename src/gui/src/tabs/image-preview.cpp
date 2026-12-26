@@ -117,6 +117,8 @@ ImagePreview::ImagePreview(QSharedPointer<Image> image, QWidget *container, Prof
 
 ImagePreview::~ImagePreview()
 {
+	emit gone();
+
 	if (m_reply != nullptr) {
 		m_reply->deleteLater();
 		m_reply = nullptr;

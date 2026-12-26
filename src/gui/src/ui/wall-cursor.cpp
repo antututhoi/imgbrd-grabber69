@@ -73,6 +73,12 @@ void WallCursor::setCurrent(ImagePreview *preview, bool frame)
 	if (m_current != nullptr && m_current != preview && m_current->tile() != nullptr) {
 		m_current->tile()->setCurrent(false);
 	}
+	if (m_current != preview) {
+		disconnect(m_goneConnection);
+		if (preview != nullptr) {
+			m_goneConnection = connect(preview, &ImagePreview::gone, this, [this]() { m_current = nullptr; });
+		}
+	}
 	m_current = preview;
 	m_frame = frame && preview != nullptr;
 	m_mouse = QCursor::pos();
