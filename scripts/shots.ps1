@@ -90,6 +90,9 @@ Key "^{PGUP}" 9000; Key "{HOME}" 500; Key "{ENTER}" 7000; Shot "p-notes" $null
 Key "{ESC}" 700; Key "w" 6000; $pic = [W]::Find("#"); [void][W]::MoveWindow($pic, 0, 0, 1024, 728, $true); Start-Sleep -Seconds 2
 ClickAbs 868 53; Start-Sleep -Seconds 6; Shot "r-comments" $null
 Write-Output ("windows: " + [W]::Titles())
-Get-ChildItem run -Recurse -Filter main.log -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 3000 | Select-String "Error|Warning|MP4" | Select-Object -Last 50 | ForEach-Object { $l = $_.ToString(); $l.Substring(0, [Math]::Min(300, $l.Length)) } }
+Get-ChildItem run/logs, run/main.log -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { "LOG $($_.FullName)"; Get-Content $_.FullName | Select-String "Error|Warning|Video|multimedia|ffmpeg|audio" | Select-Object -Last 70 | ForEach-Object { $l = $_.ToString(); $l.Substring(0, [Math]::Min(300, $l.Length)) } }
+Get-CimInstance Win32_SoundDevice | ForEach-Object { "SOUND $($_.Name)" }
+Get-CimInstance Win32_VideoController | ForEach-Object { "GPU $($_.Name)" }
+Get-ChildItem $env:TEMP -Recurse -Include *.mp4,*.webm -ErrorAction SilentlyContinue | ForEach-Object { "$($_.FullName) $($_.Length): " + (& run/ffprobe.exe -v error -show_entries stream=codec_name,pix_fmt,width,height -of csv=p=0 $_.FullName) }
 Get-Process Grabber -ErrorAction SilentlyContinue | Stop-Process -Force
 exit 0
