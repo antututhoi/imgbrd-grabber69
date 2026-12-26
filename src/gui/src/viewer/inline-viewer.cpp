@@ -61,6 +61,7 @@ InlineViewer::InlineViewer(Profile *profile, DownloadQueue *downloadQueue, QWidg
 	top->addWidget(m_close);
 	m_title = new QLabel(m_top);
 	m_title->setObjectName("viewerTitle");
+	m_title->setTextFormat(Qt::PlainText);
 	m_title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
 	top->addWidget(m_title, 1);
 	m_zoom = new QLabel(m_top);
@@ -206,6 +207,7 @@ void InlineViewer::open(const QList<QSharedPointer<Image>> &images, const QShare
 		m_tab = tab;
 		if (tab != nullptr) {
 			m_selectionConnection = connect(tab, &SearchTab::selectionChanged, this, &InlineViewer::refreshSelection);
+			connect(tab, &QObject::destroyed, this, &InlineViewer::refreshSelection, Qt::UniqueConnection); // nothing to select anymore
 		}
 	}
 	m_images = images;
@@ -692,11 +694,21 @@ void InlineViewer::refreshButtons()
 	if (m_image->fileSize() > 0) {
 		info.append(formatFilesize(m_image->fileSize()));
 	}
-	m_title->setText(info.join(QStringLiteral("   ·   ")).toHtmlEscaped());
+	m_titleText = info.join(QStringLiteral("   ·   "));
+	QTimer::singleShot(0, this, &InlineViewer::fitTitle); // when the buttons have their place
+}
+
+// The end of the title is left out when there is no room, the full one is in the tooltip
+void InlineViewer::fitTitle()
+{
+	const QString text = m_title->fontMetrics().elidedText(m_titleText, Qt::ElideRight, qMax(0, m_title->contentsRect().width() - 12));
+	m_title->setText(text);
+	m_title->setToolTip(text != m_titleText ? m_titleText : QString());
 }
 
 void InlineViewer::placeOverlays()
 {
+	fitTitle();
 	const QSize area = m_stack->size();
 	const bool several = m_images.count() > 1;
 	const bool bars = !m_full || m_top->isVisible();

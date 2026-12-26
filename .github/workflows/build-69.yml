@@ -220,11 +220,10 @@ jobs:
           ClickAbs 865 88; Start-Sleep -Seconds 1; Shot "hide" $null; Key "{ESC}"
           function Press($x, $y, $down, $up) { [void][W]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 300; [W]::mouse_event($down,0,0,0,0); Start-Sleep -Milliseconds 60; [W]::mouse_event($up,0,0,0,0); Start-Sleep -Milliseconds 500 }
           function CtrlClick($x, $y) { [W]::keybd_event(0x11,0,0,0); Press $x $y 2 4; [W]::keybd_event(0x11,0,2,0) }
-          # page tags of a real site: the window is wider than the screen, moved to the left
-          [void][W]::MoveWindow($main, -480, 0, 1500, 728, $true); Start-Sleep -Seconds 3
-          Shot "wide" $null
-          ClickAbs 880 78; Start-Sleep -Seconds 1; Shot "pagetags" $null
-          [void][W]::MoveWindow($main, 0, 0, 1024, 728, $true); Start-Sleep -Seconds 3
+          # page tags of a real site: View > Details, because the window is small
+          ClickAbs 126 48; Start-Sleep -Seconds 1; Shot "view-menu" $null; ClickAbs 150 114; Start-Sleep -Seconds 2
+          ClickAbs 935 78; Start-Sleep -Seconds 1; Shot "pagetags" $null
+          ClickAbs 126 48; Start-Sleep -Seconds 1; ClickAbs 150 114; Start-Sleep -Seconds 2
           # selection on two pages, list of the selected pictures, menu
           CtrlClick 400 200; CtrlClick 640 200; Shot "select1" $null
           ClickAbs 942 695; Start-Sleep -Seconds 9; CtrlClick 400 200; CtrlClick 640 200; Shot "select2" $null

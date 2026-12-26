@@ -82,6 +82,7 @@ class InlineViewer : public QWidget
 		void refreshSelection();
 		void showBars();
 		void placeOverlays();
+		void fitTitle();
 		void scheduleSlide();
 		QPushButton *addButton(const QString &icon, const QString &tooltip);
 
@@ -91,6 +92,7 @@ class InlineViewer : public QWidget
 		QList<QSharedPointer<Image>> m_images;
 		QSharedPointer<Image> m_image;
 		int m_index = -1;
+		QString m_titleText;
 		QHash<const Image*, QPointer<ImageDownloader>> m_downloaders;
 		QFutureWatcher<QImage> m_decoder;
 		QSharedPointer<Image> m_decoding;
