@@ -8,12 +8,30 @@ class FFmpeg
 {
 	public:
 		/**
+		 * 69: where FFmpeg is, when it is not in the PATH nor next to the program.
+		 *
+		 * @param path The folder, or ffmpeg.exe itself. Empty to let the system find it.
+		 */
+		static void setLocation(const QString &path);
+
+		/**
+		 * The file of a program ("ffmpeg" or "ffprobe") at a location, also in its "bin" folder. Empty if it is not there.
+		 */
+		static QString find(const QString &path, const QString &name);
+
+		/**
+		 * What has to be started for a program ("ffmpeg" or "ffprobe").
+		 */
+		static QString program(const QString &name);
+
+		/**
 		 * Get the version of FFmpeg.
 		 *
 		 * @param msecs The duration to wait in milliseconds for the version command to run.
+		 * @param program The program to start instead of the usual one.
 		 * @return The version number found, with basic parsing done (ex: "4.4.3").
 		 */
-		static QString version(int msecs = 30000);
+		static QString version(int msecs = 30000, const QString &program = QString());
 
 		/**
 		 * Convert a file to a different format.

@@ -209,6 +209,14 @@ OptionsWindow::OptionsWindow(Profile *profile, ThemeLoader *themeLoader, QWidget
 		ui->groupConversionUgoira->setVisible(!m_mp4Group->isOn());
 	};
 	connect(m_mp4Group, &Mp4Group::changed, this, useOld);
+	connect(m_mp4Group, &Mp4Group::ffmpegFound, this, [this](const QString &version) {
+		m_ffmpegVersion = version;
+		ui->labelConversionFFmpegVersion->setText(version);
+		ui->labelConversionFFmpegVersion->setStyleSheet(QString());
+		for (const auto &pair : m_imageConversion) {
+			disableItem(pair.backend, 1, "", true);
+		}
+	});
 	useOld();
 
 	// Video conversion

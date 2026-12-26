@@ -6,6 +6,8 @@
 
 class QCheckBox;
 class QComboBox;
+class QLabel;
+class QLineEdit;
 class QSettings;
 
 // 69: options of the conversion to MP4
@@ -20,11 +22,16 @@ class Mp4Group : public QGroupBox
 
 	signals:
 		void changed();
+		void ffmpegFound(const QString &version); // at the place which was just chosen
 
 	private:
+		void checkFFmpeg();
+
 		QSettings *m_settings;
 		QCheckBox *m_enabled, *m_keep, *m_other;
 		QComboBox *m_codec, *m_quality, *m_maker;
+		QLineEdit *m_ffmpeg;
+		QLabel *m_ffmpegState;
 };
 
 #endif // MP4_GROUP_H

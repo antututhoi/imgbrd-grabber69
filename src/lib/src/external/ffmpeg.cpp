@@ -2,6 +2,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QMutex>
+#include <QMutexLocker>
 #include <QProcess>
 #include <QTemporaryDir>
 #include "functions.h"
@@ -9,10 +11,46 @@
 #include "utils/zip.h"
 
 
-QString FFmpeg::version(int msecs)
+static QMutex locationMutex; // the conversions are made in another thread
+static QString location;
+
+void FFmpeg::setLocation(const QString &path)
+{
+	QMutexLocker locker(&locationMutex);
+	location = path.trimmed();
+}
+
+QString FFmpeg::find(const QString &path, const QString &name)
+{
+	if (path.isEmpty()) {
+		return QString();
+	}
+	#ifdef Q_OS_WIN
+		const QString file = name + ".exe";
+	#else
+		const QString file = name;
+	#endif
+	const QFileInfo info(path);
+	const QString folder = info.isDir() ? info.absoluteFilePath() : info.absolutePath();
+	for (const QString &candidate : { folder + "/" + file, folder + "/bin/" + file }) {
+		if (QFileInfo(candidate).isFile()) {
+			return candidate;
+		}
+	}
+	return QString();
+}
+
+QString FFmpeg::program(const QString &name)
+{
+	QMutexLocker locker(&locationMutex);
+	const QString found = find(location, name);
+	return found.isEmpty() ? name : found;
+}
+
+QString FFmpeg::version(int msecs, const QString &program)
 {
 	QProcess process;
-	process.start("ffmpeg", { "-version" });
+	process.start(program.isEmpty() ? FFmpeg::program("ffmpeg") : program, { "-version" });
 
 	if (!process.waitForStarted(msecs)) {
 		return "";
@@ -28,8 +66,8 @@ QString FFmpeg::version(int msecs)
 	const QString output = QString::fromLocal8Bit(process.readAllStandardOutput());
 	QString line = output.split("\n").first().trimmed();
 
-	if (line.startsWith("ffmpeg version ")) {
-		line = line.mid(15);
+	if (line.startsWith("ffmpeg version ") || line.startsWith("ffprobe version ")) {
+		line = line.section(' ', 2);
 	}
 
 	const qsizetype index = line.indexOf("Copyright");
@@ -205,7 +243,7 @@ bool FFmpeg::execute(const QStringList &params, int msecs)
 {
 	log(QString("[FFmpeg] %1 %2").arg("ffmpeg").arg(params.join(" ")), Logger::Debug);
 	QProcess process;
-	process.start("ffmpeg", params);
+	process.start(program("ffmpeg"), params);
 
 	// Ensure the process started successfully
 	if (!process.waitForStarted(msecs)) {
@@ -235,7 +273,7 @@ bool FFmpeg::execute(const QStringList &params, int msecs)
 QString FFmpeg::probe(const QStringList &params, int msecs)
 {
 	QProcess process;
-	process.start("ffprobe", params);
+	process.start(program("ffprobe"), params);
 
 	// Ensure the process started successfully
 	if (!process.waitForStarted(msecs)) {

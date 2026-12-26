@@ -1451,7 +1451,7 @@ void MainWindow::convertFolder()
 			return;
 		}
 		const bool keep = m_settings->value("Save/Mp4/keepOriginal", false).toBool();
-		const QString question = (files.count() == 1 ? tr("Convert 1 file to MP4?") : tr("Convert %1 files to MP4, also in the folders inside?").arg(files.count())) + "\n\n" + (keep ? tr("The original files stay there.") : tr("Each original file is deleted when its MP4 file is ready. This can be changed in Options > Save > Format conversion."));
+		const QString question = (files.count() == 1 ? tr("Convert 1 file to MP4?") : tr("Convert %1 files to MP4, also in the folders inside?").arg(files.count())) + "\n\n" + (keep ? tr("The original files stay there.") : tr("An original file is only deleted when its MP4 file is smaller and plays without an error. This can be changed in Options > Save > Format conversion."));
 		if (QMessageBox::question(this, tr("Convert to MP4"), question, QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes) {
 			for (const QString &file : files) {
 				Mp4Converter::instance()->add({ file, QString(), {}, nullptr });

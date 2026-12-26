@@ -9,11 +9,14 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMutex>
+#include <QMutexLocker>
 #include <QProcess>
 #include <QSaveFile>
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QThreadPool>
+#include "external/ffmpeg.h"
 #include "functions.h"
 #include "logger.h"
 #include "models/profile.h"
@@ -106,7 +109,7 @@ static Output run(const QString &program, const QStringList &params, const std::
 		process.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments *args) { args->flags |= BELOW_NORMAL_PRIORITY_CLASS; });
 	#endif
 	log(QStringLiteral("[MP4] %1 %2").arg(program, params.join(' ')), Logger::Debug);
-	process.start(program, params, QIODevice::ReadOnly);
+	process.start(FFmpeg::program(program), params, QIODevice::ReadOnly);
 	if (!process.waitForStarted(15000)) {
 		output.error = QStringLiteral("%1 was not found").arg(program);
 		return output;
@@ -160,6 +163,22 @@ static QString damage(const QString &messages)
 static qint64 durationOf(const QString &path)
 { return static_cast<qint64>(run("ffprobe", { "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", path }).text.toDouble() * 1000000); }
 
+// Network drives don't always tell that something went wrong
+static bool sameContent(const QString &first, const QString &second)
+{
+	QFile a(first), b(second);
+	if (!a.open(QFile::ReadOnly) || !b.open(QFile::ReadOnly) || a.size() != b.size()) {
+		return false;
+	}
+	while (!a.atEnd()) {
+		const QByteArray part = a.read(1024 * 1024);
+		if (part.isEmpty() || part != b.read(part.size())) {
+			return false;
+		}
+	}
+	return true;
+}
+
 // A name which no other file has
 static QString freeName(const QString &base)
 {
@@ -173,7 +192,15 @@ static QString freeName(const QString &base)
 // Encoders from the best to the last possibility. Having one in FFmpeg does not mean that the graphics card can do it.
 static QStringList encodersFor(const QString &codec, bool graphicsCard)
 {
-	static const QString known = run("ffmpeg", { "-hide_banner", "-encoders" }).text;
+	static QMutex mutex;
+	static QHash<QString, QString> lists; // every FFmpeg has its own list, and its place can be changed
+	QMutexLocker locker(&mutex);
+	const QString program = FFmpeg::program("ffmpeg");
+	if (lists.value(program).isEmpty()) {
+		lists[program] = run("ffmpeg", { "-hide_banner", "-encoders" }).text;
+	}
+	const QString known = lists.value(program);
+	locker.unlock();
 	QStringList wanted;
 	if (codec == QLatin1String("h264")) {
 		wanted = graphicsCard ? QStringList { "h264_nvenc", "h264_amf", "h264_qsv" } : QStringList();
@@ -285,7 +312,7 @@ Mp4Converter::Result Mp4Converter::convert(const Job &job, const Options &option
 		return result;
 	}
 
-	QString damaged; // the original stays there, because the new file does not have everything
+	QString damaged; // the new file would not have everything
 	QStringList input;
 	if (ugoira) {
 		if (job.frames.isEmpty() || !unzipFile(job.path, temp.path())) {
@@ -334,6 +361,10 @@ Mp4Converter::Result Mp4Converter::convert(const Job &job, const Options &option
 		input = QStringList { "-i", job.path };
 	}
 
+	if (duration == 0) {
+		duration = durationOf(job.path); // GIF
+	}
+
 	const QString made = temp.filePath("out.mp4");
 	QStringList common { "-y", "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1" };
 	QStringList sound { "-an" };
@@ -349,7 +380,7 @@ Mp4Converter::Result Mp4Converter::convert(const Job &job, const Options &option
 	const QStringList encoders = encodersFor(options.codec, options.graphicsCard);
 	attempts += encoders;
 	if (encoders.isEmpty()) {
-		result.error = QStringLiteral("FFmpeg was not found: put ffmpeg.exe and ffprobe.exe next to Grabber.exe");
+		result.error = QStringLiteral("FFmpeg was not found: choose where it is in Options > Save > Format conversion");
 		return result;
 	}
 	int last = -1;
@@ -398,14 +429,30 @@ Mp4Converter::Result Mp4Converter::convert(const Job &job, const Options &option
 		}
 	}
 
+	if (!damaged.isEmpty()) {
+		result.error = QStringLiteral("The MP4 file would not be complete (%1)").arg(damaged);
+		return result;
+	}
+	const qint64 oldSize = info.size(), newSize = QFileInfo(made).size();
+	if (newSize >= oldSize) {
+		result.error = QStringLiteral("The MP4 file would not be smaller (%1 instead of %2)").arg(formatFilesize(newSize), formatFilesize(oldSize));
+		return result;
+	}
+	// Play it completely once: only a file without any error can take the place of the original
+	const Output check = run("ffmpeg", { "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-xerror", "-i", made, "-map", "0", "-f", "null", "-" }, nullptr, stop);
+	if (!check.ok || !damage(check.error).isEmpty()) {
+		result.error = QStringLiteral("The MP4 file does not play correctly: %1").arg(check.error.section('\n', -1));
+		return result;
+	}
+
 	// The new file is complete next to the old one before anything is deleted, and it never takes the place of another file
 	const QString base = info.path() + "/" + info.completeBaseName();
 	const bool samePlace = QFileInfo(base + ".mp4") == info;
-	const bool keep = options.keepOriginal || !damaged.isEmpty();
+	const bool keep = options.keepOriginal;
 	const QString target = samePlace ? base + ".mp4" : freeName(base);
 	const QString part = target + ".part";
 	QFile::remove(part);
-	if (!QFile::copy(made, part) || QFileInfo(part).size() != QFileInfo(made).size()) {
+	if (!QFile::copy(made, part) || !sameContent(made, part)) {
 		QFile::remove(part);
 		result.error = QStringLiteral("The new file could not be written in %1").arg(QDir::toNativeSeparators(info.path()));
 		return result;
@@ -425,9 +472,6 @@ Mp4Converter::Result Mp4Converter::convert(const Job &job, const Options &option
 	setFileCreationDate(target, date);
 	if (!samePlace && !keep) {
 		QFile::remove(job.path);
-	}
-	if (!damaged.isEmpty()) {
-		log(QStringLiteral("[MP4] `%1` is damaged, so the original stays there: %2").arg(job.path, damaged), Logger::Warning);
 	}
 	result.ok = true;
 	result.error.clear();

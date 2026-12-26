@@ -1,9 +1,17 @@
 #include "settings/mp4-group.h"
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDir>
+#include <QFileDialog>
 #include <QFormLayout>
+#include <QFutureWatcher>
+#include <QHBoxLayout>
 #include <QLabel>
+#include <QLineEdit>
+#include <QPushButton>
 #include <QSettings>
+#include <QtConcurrent>
+#include "external/ffmpeg.h"
 #include "external/mp4-converter.h"
 
 
@@ -17,6 +25,31 @@ Mp4Group::Mp4Group(QSettings *settings, QWidget *parent)
 	m_enabled = new QCheckBox(tr("Convert what I download: GIF, animated WebP, PNG and AVIF, ugoira, WebM, MKV, AVI, MOV..."), this);
 	m_enabled->setChecked(Mp4Converter::isEnabled(settings));
 	layout->addRow(m_enabled);
+
+	auto *place = new QHBoxLayout;
+	m_ffmpeg = new QLineEdit(settings->value("Save/ffmpegPath").toString(), this);
+	m_ffmpeg->setPlaceholderText(tr("Found by itself. Else choose ffmpeg.exe"));
+	auto *choose = new QPushButton(tr("Choose..."), this);
+	place->addWidget(m_ffmpeg, 1);
+	place->addWidget(choose);
+	layout->addRow(tr("FFmpeg"), place);
+	m_ffmpegState = new QLabel(this);
+	m_ffmpegState->setWordWrap(true);
+	layout->addRow(QString(), m_ffmpegState);
+	connect(choose, &QPushButton::clicked, this, [this]() {
+		#ifdef Q_OS_WIN
+			const QString filter = tr("FFmpeg (ffmpeg.exe)");
+		#else
+			const QString filter = tr("FFmpeg (ffmpeg)");
+		#endif
+		const QString file = QFileDialog::getOpenFileName(this, tr("Where is ffmpeg.exe?"), m_ffmpeg->text(), filter);
+		if (!file.isEmpty()) {
+			m_ffmpeg->setText(QDir::toNativeSeparators(file));
+			checkFFmpeg();
+		}
+	});
+	connect(m_ffmpeg, &QLineEdit::editingFinished, this, &Mp4Group::checkFFmpeg);
+	checkFFmpeg();
 
 	m_codec = new QComboBox(this);
 	m_codec->addItem(tr("AV1 (smallest files, needs a newer PC to play)"), "av1");
@@ -43,7 +76,7 @@ Mp4Group::Mp4Group(QSettings *settings, QWidget *parent)
 	m_other->setChecked(options.otherMp4);
 	layout->addRow(m_other);
 
-	auto *info = new QLabel(tr("Works in the background, see the Downloads page. The original is only deleted when the MP4 file is ready.\nFiles you already have: Tools > Convert a folder to MP4.\nNeeds ffmpeg.exe and ffprobe.exe, in the PATH of Windows or next to Grabber.exe."), this);
+	auto *info = new QLabel(tr("Works in the background, see the Downloads page. An MP4 file is only kept when it is smaller than the original and plays without an error. Only then the original is deleted.\nFiles you already have: Tools > Convert a folder to MP4."), this);
 	info->setObjectName("panelInfo");
 	info->setWordWrap(true);
 	info->setMinimumHeight(info->fontMetrics().lineSpacing() * 5);
@@ -55,8 +88,41 @@ Mp4Group::Mp4Group(QSettings *settings, QWidget *parent)
 bool Mp4Group::isOn() const
 { return m_enabled->isChecked(); }
 
+// Shows at once whether the chosen place is right
+void Mp4Group::checkFFmpeg()
+{
+	const QString path = m_ffmpeg->text().trimmed();
+	const QString ffmpeg = FFmpeg::find(path, "ffmpeg"), ffprobe = FFmpeg::find(path, "ffprobe");
+	if (!path.isEmpty() && ffmpeg.isEmpty()) {
+		m_ffmpegState->setText(tr("There is no ffmpeg.exe at this place."));
+		return;
+	}
+	m_ffmpegState->setText(tr("Looking for FFmpeg..."));
+	auto *watcher = new QFutureWatcher<QStringList>(this);
+	connect(watcher, &QFutureWatcher<QStringList>::finished, this, [this, watcher, path]() {
+		watcher->deleteLater();
+		if (path != m_ffmpeg->text().trimmed()) {
+			return;
+		}
+		const QStringList versions = watcher->result();
+		if (versions[0].isEmpty()) {
+			m_ffmpegState->setText(path.isEmpty() ? tr("FFmpeg was not found. Choose ffmpeg.exe.") : tr("This ffmpeg.exe does not start."));
+		} else if (versions[1].isEmpty()) {
+			m_ffmpegState->setText(tr("ffprobe.exe was not found. It has to be in the same folder as ffmpeg.exe."));
+		} else {
+			m_ffmpegState->setText(tr("Ready: FFmpeg %1").arg(versions[0]));
+			emit ffmpegFound(versions[0]);
+		}
+	});
+	watcher->setFuture(QtConcurrent::run([ffmpeg, ffprobe]() {
+		return QStringList { FFmpeg::version(15000, ffmpeg.isEmpty() ? "ffmpeg" : ffmpeg), FFmpeg::version(15000, ffprobe.isEmpty() ? "ffprobe" : ffprobe) };
+	}));
+}
+
 void Mp4Group::save()
 {
+	m_settings->setValue("Save/ffmpegPath", m_ffmpeg->text().trimmed());
+	FFmpeg::setLocation(m_ffmpeg->text());
 	m_settings->setValue("Save/Mp4/enabled", m_enabled->isChecked());
 	m_settings->setValue("Save/Mp4/codec", m_codec->currentData().toString());
 	m_settings->setValue("Save/Mp4/quality", m_quality->currentIndex());

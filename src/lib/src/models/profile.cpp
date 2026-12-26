@@ -14,6 +14,7 @@
 #include "commands/commands.h"
 #include "downloader/download-query-manager.h"
 #include "external/exiftool.h"
+#include "external/ffmpeg.h"
 #include "functions.h"
 #include "logger.h"
 #include "models/favorite.h"
@@ -39,6 +40,7 @@ Profile::Profile(QString path)
 	: m_path(std::move(path)), m_urlDownloaderManager(nullptr)
 {
 	m_settings = new QSettings(m_path + "/settings.ini", QSettings::IniFormat);
+	FFmpeg::setLocation(m_settings->value("Save/ffmpegPath").toString());
 
 	// Load auto-complete
 	QFile fileAutoComplete(savePath("words.txt", true, false));

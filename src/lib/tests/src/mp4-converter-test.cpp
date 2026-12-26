@@ -3,8 +3,10 @@
 #include <QFileInfo>
 #include <QImage>
 #include <QProcess>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include "catch.h"
+#include "external/ffmpeg.h"
 #include "external/mp4-converter.h"
 #include "utils/zip.h"
 
@@ -70,8 +72,40 @@ TEST_CASE("Mp4Converter")
 		QFile file(dir + "/a.gif");
 		REQUIRE(file.resize(file.size() / 2));
 		const auto result = Mp4Converter::convert({ dir + "/a.gif", "", {}, nullptr }, options);
-		REQUIRE(result.ok);
+		REQUIRE(!result.ok);
+		REQUIRE(!result.error.isEmpty());
 		REQUIRE(QFile::exists(dir + "/a.gif"));
+		REQUIRE(!QFile::exists(dir + "/a.mp4"));
+	}
+
+	SECTION("Only smaller files are kept")
+	{
+		REQUIRE(ffmpeg({ "color=red:s=64x64:r=2:d=1", dir + "/tiny.gif" }));
+		const auto result = Mp4Converter::convert({ dir + "/tiny.gif", "", {}, nullptr }, options);
+		REQUIRE(!result.ok);
+		REQUIRE(result.error.contains("smaller"));
+		REQUIRE(result.path == dir + "/tiny.gif");
+		REQUIRE(QFile::exists(dir + "/tiny.gif"));
+		REQUIRE(!QFile::exists(dir + "/tiny.mp4"));
+	}
+
+	SECTION("FFmpeg at another place")
+	{
+		const QString real = QStandardPaths::findExecutable("ffmpeg");
+		REQUIRE(QDir().mkpath(dir + "/tools/bin"));
+		REQUIRE(FFmpeg::find(dir + "/tools", "ffmpeg").isEmpty());
+		REQUIRE(QFile::copy(real, dir + "/tools/bin/" + QFileInfo(real).fileName()));
+		const QString found = FFmpeg::find(dir + "/tools", "ffmpeg");
+		REQUIRE(!found.isEmpty());
+		REQUIRE(FFmpeg::find(found, "ffmpeg") == found);
+		FFmpeg::setLocation(dir + "/tools");
+		const QString used = FFmpeg::program("ffmpeg"), other = FFmpeg::program("ffprobe");
+		const auto result = Mp4Converter::convert({ dir + "/a.gif", "", {}, nullptr }, options);
+		FFmpeg::setLocation(QString());
+		REQUIRE(used == found);
+		REQUIRE(other == "ffprobe");
+		REQUIRE(result.error == QString());
+		REQUIRE(result.ok);
 	}
 
 	SECTION("Another file with the same name is not replaced")
@@ -107,7 +141,7 @@ TEST_CASE("Mp4Converter")
 
 	SECTION("Video with sound")
 	{
-		REQUIRE(ffmpeg({ "testsrc2=s=320x240:r=25:d=1", "-f", "lavfi", "-i", "sine=d=1", "-c:v", "libvpx-vp9", "-c:a", "libopus", dir + "/c.webm" }));
+		REQUIRE(ffmpeg({ "testsrc2=s=320x240:r=25:d=1", "-f", "lavfi", "-i", "sine=d=1", "-c:v", "libvpx-vp9", "-lossless", "1", "-c:a", "libopus", dir + "/c.webm" }));
 		int last = -1;
 		const auto result = Mp4Converter::convert({ dir + "/c.webm", "", {}, nullptr }, options, [&last](int percent) { last = percent; });
 		REQUIRE(result.error == QString());
@@ -152,7 +186,7 @@ TEST_CASE("Mp4Converter")
 	SECTION("Very small picture")
 	{
 		// Too small for some AV1 encoders
-		REQUIRE(ffmpeg({ "testsrc2=s=48x40:r=10:d=1", dir + "/s.gif" }));
+		REQUIRE(ffmpeg({ "testsrc2=s=48x40:r=25:d=4", dir + "/s.gif" }));
 		const auto result = Mp4Converter::convert({ dir + "/s.gif", "", {}, nullptr }, options);
 		REQUIRE(result.error == QString());
 		REQUIRE(result.ok);

@@ -358,7 +358,7 @@ void DownloadActivity::conversion(const QString &path, int percent, const QStrin
 		}
 		it->converting = percent;
 		if (percent < 0) {
-			it->note = error.isEmpty() ? QString() : tr("Not converted: %1").arg(error);
+			it->note = error.isEmpty() ? QString() : tr("Original kept: %1").arg(error);
 			if (error.isEmpty() && !newPath.isEmpty()) {
 				it->path = newPath;
 				it->total = QFileInfo(newPath).size();
@@ -412,7 +412,7 @@ void DownloadActivity::updateSummary()
 		parts.append(tr("%n converted to MP4", "", m_converted));
 	}
 	if (m_notConverted > 0) {
-		parts.append(tr("%n not converted", "", m_notConverted));
+		parts.append((m_notConverted == 1 ? tr("1 original kept") : tr("%1 originals kept").arg(m_notConverted)));
 	}
 	m_summary->setText(parts.join(QStringLiteral("   ·   ")));
 	m_summary->setToolTip(m_conversionErrors.join('\n'));
