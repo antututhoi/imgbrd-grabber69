@@ -28,7 +28,6 @@ class ImagePreview;
 class FixedSizeGridLayout;
 class TextEdit;
 class VerticalScrollArea;
-class ViewerWindow;
 class QFrame;
 class QSlider;
 
@@ -72,6 +71,12 @@ class SearchTab : public QWidget
 		void saveImage(const QSharedPointer<Image> &img);
 		bool eventFilter(QObject *object, QEvent *event) override;
 
+		// 69: the selection stays when the page changes, until it is cleared or used
+		const QList<QSharedPointer<Image>> &selection() const;
+		int selectionCount() const;
+		bool isSelected(const QSharedPointer<Image> &img) const;
+		void setSelected(const QSharedPointer<Image> &img, bool selected);
+
 	protected:
 		void setSelectedSources(QSettings *settings);
 		void setTagsFromPages(const QMap<QString, QList<QSharedPointer<Page>>> &pages);
@@ -85,8 +90,13 @@ class SearchTab : public QWidget
 		QList<QSharedPointer<Page>> getPagesToDownload();
 		QList<Site*> sourcesWithResults(bool eager = false);
 
-	protected slots:
+	public slots:
 		void contextSaveSelected();
+		void clearSelection();
+		void showSelection();
+		void openInWindow(const QSharedPointer<Image> &img);
+
+	protected slots:
 		void setMergeResultsMode(bool merged);
 		void setEndlessLoadingMode(bool enabled);
 		void toggleSource(const QString &url);
@@ -99,6 +109,8 @@ class SearchTab : public QWidget
 		void setWallWidth(int width, bool save = true);
 		void updateSelection();
 		void selectAll();
+		void refreshSelected(const QSharedPointer<Image> &img); // same picture, loaded again
+		QList<QSharedPointer<Image>> visibleImages(const QSharedPointer<Image> &img) const;
 		void applyHide();
 		void addLayout(QLayout *layout, int row, int column);
 
@@ -146,9 +158,6 @@ class SearchTab : public QWidget
 		void finishedLoadingTags(Page *page);
 		void updatePaginationButtons(Page *page);
 		// Image selection
-		void selectImage(const QSharedPointer<Image> &img);
-		void unselectImage(const QSharedPointer<Image> &img);
-		void toggleImage(const QSharedPointer<Image> &img);
 		void toggleImage(int id, bool toggle, bool range);
 		// Others
 		void optionsChanged();
@@ -167,6 +176,7 @@ class SearchTab : public QWidget
 		void previewsChanged();
 		void imageHovered(const QSharedPointer<Image> &img, const QPixmap &pixmap);
 		void wikiChanged();
+		void selectionChanged();
 
 	protected:
 		Profile *m_profile;
@@ -175,8 +185,8 @@ class SearchTab : public QWidget
 		PageInformation m_lastPageInformation;
 		const QMap<QString, Site*> &m_sites;
 		QMap<Image*, ImagePreview*> m_boutons;
-		QList<QUrl> m_selectedImages;
-		QList<QSharedPointer<Image>> m_selectedImagesPtrs;
+		QList<QSharedPointer<Image>> m_selection;
+		QStringList m_selectionKeys; // same order as m_selection
 		QList<Site*> m_selectedSources;
 		QSignalMapper *m_checkboxesSignalMapper;
 		QList<QCheckBox*> m_checkboxes;
@@ -200,11 +210,10 @@ class SearchTab : public QWidget
 		int m_page;
 		int m_pageMax;
 		bool m_stop;
-		int m_lastToggle;
+		int m_lastToggle = -1;
 		bool m_endlessLoadingEnabled = false, m_endlessLoadingEnabledPast = false;
 		int m_endlessLoadOffset = 0;
 		bool m_pageMergedMode;
-		QPointer<ViewerWindow> m_lastViewerWindow;
 
 		// History
 		bool m_from_history;
@@ -219,7 +228,7 @@ class SearchTab : public QWidget
 		bool m_compact = false;
 		int m_wallWidth = 220;
 		QFrame *m_selectionBar = nullptr;
-		QLabel *m_selectionLabel = nullptr;
+		QPushButton *m_selectionShow = nullptr;
 		QSlider *m_wallSlider = nullptr;
 		QPushButton *m_hideButton = nullptr;
 

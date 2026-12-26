@@ -21,6 +21,7 @@
 #include "models/site.h"
 #include "site-extras.h"
 #include "tag-context-menu.h"
+#include "ui/menu-row.h"
 #include "ui/tag-cloud.h"
 #include "ui/ui-colors.h"
 
@@ -488,10 +489,10 @@ void DetailsPanel::tagMenu(const QString &tag)
 	TagContextMenu menu(tag, tags, QUrl(), m_profile, sites, false, this);
 	connect(&menu, &TagContextMenu::openNewTab, this, [this, tag]() { emit openInNewTab(tag); });
 
-	QAction *first = menu.actions().isEmpty() ? nullptr : menu.actions().first();
+	QAction *first = MenuRow::placeForMore(&menu);
 	const QStringList search = m_tab == nullptr ? QStringList() : m_tab->tags().split(' ', Qt::SkipEmptyParts);
 	auto insert = [&](const QString &icon, const QString &text, const QString &prefix) {
-		auto *action = new QAction(icon69(icon, uiColors().text), text, &menu);
+		auto *action = new QAction(menuIcon69(icon), text, &menu);
 		connect(action, &QAction::triggered, this, [this, tag, prefix]() { changeSearch(tag, prefix); }, Qt::QueuedConnection);
 		menu.insertAction(first, action);
 	};
@@ -503,7 +504,7 @@ void DetailsPanel::tagMenu(const QString &tag)
 				full = known;
 			}
 		}
-		auto *preview = new QAction(icon69("image", uiColors().text), tr("Preview..."), &menu);
+		auto *preview = new QAction(menuIcon69("image"), tr("Preview..."), &menu);
 		connect(preview, &QAction::triggered, this, [this, full, site]() { emit previewTag(full, site); }, Qt::QueuedConnection);
 		menu.insertAction(first, preview);
 		menu.insertSeparator(first);
@@ -521,7 +522,7 @@ void DetailsPanel::tagMenu(const QString &tag)
 	}
 	Extras69 *extras = Extras69::get(m_profile);
 	auto insertToggle = [&](const QString &icon, const QString &text, const std::function<void()> &action) {
-		auto *item = new QAction(icon69(icon, uiColors().text), text, &menu);
+		auto *item = new QAction(menuIcon69(icon), text, &menu);
 		connect(item, &QAction::triggered, this, action, Qt::QueuedConnection);
 		menu.insertAction(first, item);
 	};

@@ -166,6 +166,7 @@ jobs:
             [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
             [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
             [DllImport("user32.dll")] public static extern void mouse_event(int f, int x, int y, int d, int e);
+            [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, int f, int e);
             [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int hh, bool r);
             public struct RECT { public int L, T, R, B; }
             public struct POINT { public int X, Y; }
@@ -217,8 +218,24 @@ jobs:
           Key "{ESC}"; Key "^a"; Key "landscape no_humans"; Key "{ENTER}"; Start-Sleep -Seconds 8
           ClickAbs 629 88; Start-Sleep -Seconds 1; Shot "filter" $null; Key "{ESC}"
           ClickAbs 865 88; Start-Sleep -Seconds 1; Shot "hide" $null; Key "{ESC}"
+          function Press($x, $y, $down, $up) { [void][W]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 300; [W]::mouse_event($down,0,0,0,0); Start-Sleep -Milliseconds 60; [W]::mouse_event($up,0,0,0,0); Start-Sleep -Milliseconds 500 }
+          function CtrlClick($x, $y) { [W]::keybd_event(0x11,0,0,0); Press $x $y 2 4; [W]::keybd_event(0x11,0,2,0) }
+          # page tags of a real site: the window is wider than the screen, moved to the left
+          [void][W]::MoveWindow($main, -480, 0, 1500, 728, $true); Start-Sleep -Seconds 3
+          Shot "wide" $null
+          ClickAbs 880 78; Start-Sleep -Seconds 1; Shot "pagetags" $null
+          [void][W]::MoveWindow($main, 0, 0, 1024, 728, $true); Start-Sleep -Seconds 3
+          # selection on two pages, list of the selected pictures, menu
+          CtrlClick 400 200; CtrlClick 640 200; Shot "select1" $null
+          ClickAbs 942 695; Start-Sleep -Seconds 9; CtrlClick 400 200; CtrlClick 640 200; Shot "select2" $null
+          ClickAbs 474 637; Start-Sleep -Seconds 1; Shot "selection" $null; Key "{ESC}"; Start-Sleep -Milliseconds 500
+          Press 640 260 8 16; Shot "menu" $null
+          [void][W]::SetCursorPos(720, 385); Start-Sleep -Milliseconds 900; Shot "menu-copy" $null; Key "{ESC}"; Key "{ESC}"; Start-Sleep -Milliseconds 500
+          Press 400 250 32 64; Start-Sleep -Seconds 7; Write-Output ("windows: " + [W]::Titles()); Shot "window" $null
+          Key "x"; Key "{RIGHT}"; Start-Sleep -Seconds 5; Shot "window2" $null; Key "{ESC}"; Start-Sleep -Seconds 1
+          [void][W]::SetForegroundWindow($main); Start-Sleep -Milliseconds 400
           ClickAbs 440 230; Start-Sleep -Seconds 6; Shot "viewer" $null
-          Key "l"; Key "{RIGHT}"; Start-Sleep -Seconds 5; Key "l"; Key "s"; Start-Sleep -Seconds 3; Key "f"; Start-Sleep -Seconds 2; Shot "full" $null
+          Key "l"; Key "{RIGHT}"; Start-Sleep -Seconds 5; Key "l"; Key "x"; Key "s"; Start-Sleep -Seconds 3; Key "f"; Start-Sleep -Seconds 2; Shot "full" $null
           Key "{ESC}"; Start-Sleep -Seconds 1; Key "{ESC}"; Start-Sleep -Seconds 1
           ClickAbs 50 211; Start-Sleep -Seconds 4; Shot "liked" $null
           ClickAbs 50 271; Start-Sleep -Seconds 1; Shot "downloads" $null

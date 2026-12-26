@@ -24,4 +24,25 @@ bool saveBackup(Profile *profile, const QString &filePath);
  */
 bool loadBackup(Profile *profile, const QString &filePath);
 
+/**
+ * Checks a backup and puts it aside: its files are used the next time the program starts, when nothing can overwrite them.
+ * The current data is first saved in "restoreSafetyFile()".
+ *
+ * @param profile The profile in which the backup should be loaded.
+ * @param filePath The path of the backup ZIP file.
+ * @param error Filled in with the reason if it is not possible.
+ * @return Whether the backup is ready to be restored.
+ */
+bool prepareRestore(Profile *profile, const QString &filePath, QString *error = nullptr);
+
+/**
+ * Uses the backup put aside by prepareRestore(). Must be called before the profile is created.
+ *
+ * @param profilePath The folder of the profile.
+ * @return Whether there was a backup, and all its files were restored.
+ */
+bool applyPendingRestore(const QString &profilePath);
+
+QString restoreSafetyFile();
+
 #endif // BACKUP_H

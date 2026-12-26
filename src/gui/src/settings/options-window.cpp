@@ -632,31 +632,12 @@ OptionsWindow::OptionsWindow(Profile *profile, ThemeLoader *themeLoader, QWidget
 	ui->treeWidget->setIconSize(QSize(18, 18));
 	ui->treeWidget->ensurePolished();
 	{
-		const QColor iconColor = ui->treeWidget->palette().color(QPalette::Text);
-		auto glyphIcon = [&iconColor](ushort code) {
-			QIcon icon;
-			for (int scale : { 1, 2 }) {
-				QPixmap pix(18 * scale, 18 * scale);
-				pix.fill(Qt::transparent);
-				QPainter p(&pix);
-				p.setRenderHint(QPainter::TextAntialiasing, true);
-				QFont f("Segoe MDL2 Assets");
-				f.setPixelSize(15 * scale);
-				p.setFont(f);
-				p.setPen(iconColor);
-				p.drawText(pix.rect(), Qt::AlignCenter, QString(QChar(code)));
-				p.end();
-				pix.setDevicePixelRatio(scale);
-				icon.addPixmap(pix);
-			}
-			return icon;
-		};
 		// General, Sources, Save, Interface, Blacklist, Ignored tags, Monitoring, Proxy, Web services, Commands, Backup
-		const QList<ushort> glyphs { 0xE713, 0xE774, 0xE74E, 0xE790, 0xE8F8, 0xE8EC, 0xE890, 0xE968, 0xE909, 0xE756, 0xE777 };
-		for (int i = 0; i < ui->treeWidget->topLevelItemCount() && i < glyphs.count(); ++i) {
-			ui->treeWidget->topLevelItem(i)->setIcon(0, glyphIcon(glyphs[i]));
+		const QStringList icons { "gear", "browser", "download", "panels", "ban", "eyeOff", "bell", "link", "search", "code", "stack" };
+		for (int i = 0; i < ui->treeWidget->topLevelItemCount() && i < icons.count(); ++i) {
+			ui->treeWidget->topLevelItem(i)->setIcon(0, menuIcon69(icons[i]));
 		}
-		extrasItem->setIcon(0, icon69("heart", iconColor));
+		extrasItem->setIcon(0, menuIcon69("heart"));
 	}
 	{
 		auto *right = new QWidget(ui->splitter);
@@ -770,9 +751,9 @@ void OptionsWindow::addFilename(const QString &condition, const QString &filenam
 	auto *leCondition = new QLineEdit(condition);
 	auto *leFilename = new QLineEdit(filename);
 	auto *leFolder = new QLineEdit(folder);
-	auto *buttonUp = new QPushButton(QIcon(":/images/icons/arrow-up.png"), "");
-	auto *buttonDown = new QPushButton(QIcon(":/images/icons/arrow-down.png"), "");
-	auto *buttonRemove = new QPushButton(QIcon(":/images/icons/remove.png"), "");
+	auto *buttonUp = new QPushButton(menuIcon69("up"), "");
+	auto *buttonDown = new QPushButton(menuIcon69("down"), "");
+	auto *buttonRemove = new QPushButton(menuIcon69("minus"), "");
 
 	connect(buttonUp, &QPushButton::clicked, [=]() {
 		const int index = m_filenamesConditions.indexOf(leCondition);
@@ -1050,14 +1031,14 @@ void OptionsWindow::showWebServices()
 		ui->layoutWebServices->addWidget(label, j, 1);
 
 		if (j > 0) {
-			auto *buttonMoveUp = new QPushButton(QIcon(":/images/icons/arrow-up.png"), QString());
+			auto *buttonMoveUp = new QPushButton(menuIcon69("up"), QString());
 			mapperMoveUpWebService->setMapping(buttonMoveUp, id);
 			connect(buttonMoveUp, SIGNAL(clicked(bool)), mapperMoveUpWebService, SLOT(map()));
 			ui->layoutWebServices->addWidget(buttonMoveUp, j, 2);
 		}
 
 		if (j < m_webServices.count() - 1) {
-			auto *buttonMoveDown = new QPushButton(QIcon(":/images/icons/arrow-down.png"), QString());
+			auto *buttonMoveDown = new QPushButton(menuIcon69("down"), QString());
 			mapperMoveDownWebService->setMapping(buttonMoveDown, id);
 			connect(buttonMoveDown, SIGNAL(clicked(bool)), mapperMoveDownWebService, SLOT(map()));
 			ui->layoutWebServices->addWidget(buttonMoveDown, j, 3);
@@ -1221,13 +1202,18 @@ void OptionsWindow::backupRestore()
 		return;
 	}
 
+	const QString question = tr("Grabber will close, take everything from this backup (settings, tabs, favorites, monitors, liked pictures...) and start again.\n\nWhat you have now is first saved in \"%1\". Pictures on your disk are not touched.\n\nContinue?");
+	if (QMessageBox::question(this, tr("Restore a backup"), question.arg(restoreSafetyFile()), QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) {
+		return;
+	}
+
 	settings->setValue("lastDirBackup", QDir::toNativeSeparators(path).section(QDir::separator(), 0, -2));
-	if (loadBackup(m_profile, path)) {
-		Extras69::get(m_profile)->reload(); // 69
-		QMessageBox::information(this, QObject::tr("Success"), tr("Backup restored successfully."));
-		emit settingsChanged();
+	QString message;
+	if (prepareRestore(m_profile, path, &message)) {
+		reject();
+		emit restartNeeded();
 	} else {
-		error(this, tr("Error restoring backup."));
+		error(this, tr("Nothing was changed.") + "\n" + message);
 	}
 }
 

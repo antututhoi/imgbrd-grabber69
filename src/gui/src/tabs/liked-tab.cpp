@@ -168,8 +168,11 @@ void LikedTab::showMore()
 		auto *container = new QWidget(m_wallWidget);
 		auto *preview = new ImagePreview(img, container, m_profile, m_downloadQueue, m_parent, this);
 		m_previews.append(preview);
+		preview->tile()->setSelectable(false);
 		m_wall->insertWidget(i, container);
 		connect(preview, &ImagePreview::clicked, this, [this, img]() { m_parent->openViewer(m_images, img, nullptr); });
+		connect(preview, &ImagePreview::windowRequested, this, [this, img]() { m_parent->openWindow(m_images, img, nullptr); });
+		connect(preview, &ImagePreview::queueRequested, this, [this, img]() { m_parent->addToDownloads(img); });
 		connect(preview, &ImagePreview::hovered, this, [this, preview]() { emit imageHovered(preview->image(), preview->tile()->pixmap()); });
 		preview->load();
 	}

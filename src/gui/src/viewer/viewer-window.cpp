@@ -43,6 +43,8 @@
 #include "viewer/details-window.h"
 #include "viewer/players/gif-player.h"
 #include "viewer/players/video-player.h"
+#include "ui/menu-row.h"
+#include "ui/ui-colors.h"
 
 
 ViewerWindow::ViewerWindow(QList<QSharedPointer<Image>> images, const QSharedPointer<Image> &image, Site *site, Profile *profile, MainWindow *parent, SearchTab *tab)
@@ -439,30 +441,16 @@ void ViewerWindow::configureButtons()
 
 void ViewerWindow::imageContextMenu()
 {
-	QMenu *menu = new ImageContextMenu(m_settings, m_image, m_parent, this);
+	QMenu *menu = m_parent->imageMenu(m_image, m_images, m_tab, this);
 
 	// Reload action
-	auto *reloadImageAction = new QAction(QIcon(":/images/icons/update.png"), tr("Reload"), menu);
+	auto *reloadImageAction = new QAction(menuIcon69("retry"), tr("Reload"), menu);
 	connect(reloadImageAction, &QAction::triggered, this, &ViewerWindow::reloadImage);
 
-	// Copy actions
-	auto *copyImageAction = new QAction(QIcon(":/images/icons/copy.png"), tr("Copy file"), menu);
-	connect(copyImageAction, &QAction::triggered, this, &ViewerWindow::copyImageFileToClipboard);
-	auto *copyDataAction = new QAction(QIcon(":/images/icons/document-binary.png"), tr("Copy data"), menu);
-	connect(copyDataAction, &QAction::triggered, this, &ViewerWindow::copyImageDataToClipboard);
-	auto *copyLinkAction = new QAction(QIcon(":/images/icons/globe.png"), tr("Copy link"), menu);
-	connect(copyLinkAction, &QAction::triggered, this, &ViewerWindow::copyImageLinkToClipboard);
-
-	// Insert actions at the beginning
-	QAction *first = menu->actions().first();
+	QAction *first = MenuRow::placeForMore(menu);
 	menu->insertAction(first, reloadImageAction);
-	menu->insertSeparator(first);
-	menu->insertAction(first, copyImageAction);
-	menu->insertAction(first, copyDataAction);
-	menu->insertAction(first, copyLinkAction);
-	menu->insertSeparator(first);
 
-	menu->exec(QCursor::pos());
+	menu->popup(QCursor::pos());
 }
 
 void ViewerWindow::reloadImage()

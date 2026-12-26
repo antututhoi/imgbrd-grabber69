@@ -24,8 +24,8 @@ Tag::Tag(int id, const QString &text, TagType type, int count, QStringList relat
 {
 	static const QStringList weakTypes { QStringLiteral("origin") };
 
-	// Decode HTML entities in the tag text
-	m_text = decodeHtmlEntities(text).replace(' ', '_');
+	// Decode HTML entities in the tag text (some sites put line breaks and spaces around the names)
+	m_text = decodeHtmlEntities(text).trimmed().replace(' ', '_');
 
 	if (m_type.isUnknown() || weakTypes.contains(m_type.name())) {
 		// Some artist names end with " (artist)" so we can guess their type

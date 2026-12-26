@@ -252,4 +252,60 @@ TEST_CASE("Backup")
 		REQUIRE(!fresh->md5Exists("098f6bcd4621d373cade4e832627b4f6").isEmpty());
 		REQUIRE(fresh->md5Exists("b32d73e56ec99bc5ec8f83871cde708a").isEmpty());
 	}
+
+	SECTION("Restore at the next start")
+	{
+		profile->getSettings()->setValue("foo", "bar");
+		QFile tabs(profile->getPath() + "/tabs.json");
+		REQUIRE(tabs.open(QFile::WriteOnly));
+		tabs.write("backup tabs");
+		tabs.close();
+		REQUIRE(saveBackup(profile.data(), zipFile));
+
+		QTemporaryDir freshDir;
+		const QString path = freshDir.path();
+		{
+			Profile fresh(path);
+			fresh.getSettings()->setValue("key", "value");
+			REQUIRE(prepareRestore(&fresh, zipFile));
+			REQUIRE(QFile::exists(path + "/" + restoreSafetyFile()));
+
+			// What the program saves when it closes must not win
+			fresh.getSettings()->setValue("foo", "old");
+			QFile old(path + "/tabs.json");
+			REQUIRE(old.open(QFile::WriteOnly));
+			old.write("old tabs");
+			old.close();
+		}
+		REQUIRE(applyPendingRestore(path));
+		{
+			Profile after(path);
+			REQUIRE(after.getSettings()->value("foo").toString() == "bar");
+			REQUIRE(!after.getSettings()->contains("key"));
+			REQUIRE(after.getSettings()->value("crashed").toBool() == false);
+			QFile restored(path + "/tabs.json");
+			REQUIRE(restored.open(QFile::ReadOnly));
+			REQUIRE(restored.readAll() == "backup tabs");
+		}
+
+		// Only once
+		REQUIRE(!applyPendingRestore(path));
+	}
+
+	SECTION("Restore refuses other files")
+	{
+		QTemporaryDir freshDir;
+		QFile other(freshDir.path() + "/other.txt");
+		REQUIRE(other.open(QFile::WriteOnly));
+		other.write("hello");
+		other.close();
+		REQUIRE(createZip(freshDir.path() + "/other.zip", { { freshDir.path() + "/other.txt", "other.txt" } }));
+
+		Profile fresh(freshDir.path());
+		QString error;
+		REQUIRE(!prepareRestore(&fresh, freshDir.path() + "/other.zip", &error));
+		REQUIRE(!error.isEmpty());
+		REQUIRE(!prepareRestore(&fresh, freshDir.path() + "/missing.zip", &error));
+		REQUIRE(!applyPendingRestore(freshDir.path()));
+	}
 }

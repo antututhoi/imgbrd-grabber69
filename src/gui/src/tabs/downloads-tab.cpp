@@ -53,6 +53,8 @@ DownloadsTab::DownloadsTab(Profile *profile, DownloadQueue *downloadQueue, MainW
 	: QWidget(parent), ui(new Ui::DownloadsTab), m_profile(profile), m_settings(profile->getSettings()), m_downloadQueue(downloadQueue), m_parent(parent), m_getAll(false), m_progressDialog(nullptr), m_batchAutomaticRetries(0), m_finishedSoundEffect(this)
 {
 	ui->setupUi(this);
+	ui->buttonMoveDown->setIcon(menuIcon69("down"));
+	ui->buttonMoveUp->setIcon(menuIcon69("up"));
 
 	m_groupBatchsModel = new DownloadGroupTableModel(m_profile, m_groupBatchs, this);
 	ui->tableBatchGroups->setModel(m_groupBatchsModel);
@@ -225,16 +227,16 @@ void DownloadsTab::batchDownloadsTableContextMenu(const QPoint &pos)
 	}
 
 	auto *menu = new QMenu(this);
-	menu->addAction(QIcon(":/images/icons/save.png"), tr("Download"), this, SLOT(batchSel()));
-	menu->addAction(QIcon(":/images/icons/copy.png"), tr("Copy to monitors"), [this]() { batchConvert(); });
+	menu->addAction(menuIcon69("download"), tr("Download"), this, SLOT(batchSel()));
+	menu->addAction(menuIcon69("copy"), tr("Copy to monitors"), [this]() { batchConvert(); });
 	menu->addSeparator();
-	menu->addAction(QIcon(":/images/icons/arrow-top.png"), tr("Move to top"), this, SLOT(batchMoveToTop()));
-	menu->addAction(QIcon(":/images/icons/arrow-up.png"), tr("Move up"), this, SLOT(batchMoveUp()));
-	menu->addAction(QIcon(":/images/icons/arrow-down.png"), tr("Move down"), this, SLOT(batchMoveDown()));
-	menu->addAction(QIcon(":/images/icons/arrow-bottom.png"), tr("Move to bottom"), this, SLOT(batchMoveToBottom()));
+	menu->addAction(menuIcon69("top"), tr("Move to top"), this, SLOT(batchMoveToTop()));
+	menu->addAction(menuIcon69("up"), tr("Move up"), this, SLOT(batchMoveUp()));
+	menu->addAction(menuIcon69("down"), tr("Move down"), this, SLOT(batchMoveDown()));
+	menu->addAction(menuIcon69("bottom"), tr("Move to bottom"), this, SLOT(batchMoveToBottom()));
 	if (!m_getAll) {
 		menu->addSeparator();
-		menu->addAction(QIcon(":/images/icons/remove.png"), tr("Remove"), this, SLOT(batchClearSelGroups()));
+		menu->addAction(menuIcon69("minus"), tr("Remove"), this, SLOT(batchClearSelGroups()));
 	}
 	menu->exec(QCursor::pos());
 }

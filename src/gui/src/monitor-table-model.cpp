@@ -8,6 +8,7 @@
 #include "monitoring/monitoring-center.h"
 #include "monitoring/monitor.h"
 #include "monitoring/monitor-manager.h"
+#include "ui/ui-colors.h"
 
 
 MonitorTableModel::MonitorTableModel(MonitorManager *monitorManager, QSettings *settings, QObject *parent)
@@ -91,9 +92,9 @@ QVariant MonitorTableModel::data(const QModelIndex &index, int role) const
 			case 0: {
 				static const QMap<MonitoringCenter::MonitoringStatus, QIcon> s_statusIconMap
 				{
-					{MonitoringCenter::Waiting, QIcon(":/images/status/pending.png")},
-					{MonitoringCenter::Checking, QIcon(":/images/status/downloading.png")},
-					{MonitoringCenter::Performing, QIcon(":/images/status/ok.png")},
+					{MonitoringCenter::Waiting, menuIcon69("clock")},
+					{MonitoringCenter::Checking, icon69("download", QColor("#4a9eff"))},
+					{MonitoringCenter::Performing, icon69("check", QColor("#3fbf73"))},
 				};
 				const auto status = m_statuses.contains(row) ? m_statuses[row] : MonitoringCenter::Waiting;
 				if (!s_statusIconMap.contains(status)) {
@@ -105,10 +106,10 @@ QVariant MonitorTableModel::data(const QModelIndex &index, int role) const
 			case 8: {
 				static const QMap<QString, QIcon> s_lastStateIconMap
 				{
-					{"empty", QIcon(":/images/status/error.png")},
-					{"finished", QIcon(":/images/status/ignored.png")},
-					{"ok", QIcon(":/images/status/ok.png")},
-					{"mixed", QIcon(":/images/status/unknown.png")},
+					{"empty", icon69("close", QColor("#ff5b5b"))},
+					{"finished", menuIcon69("ban")},
+					{"ok", icon69("check", QColor("#3fbf73"))},
+					{"mixed", icon69("warning", QColor("#ffc83d"))},
 				};
 				const QString lastState = monitor.lastState();
 				if (!s_lastStateIconMap.contains(lastState)) {

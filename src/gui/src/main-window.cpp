@@ -39,6 +39,7 @@
 #include "filename/filename.h"
 #include "functions.h"
 #include "helpers.h"
+#include "image-actions.h"
 #include "logger.h"
 #include "models/api/api.h"
 #include "models/favorite.h"
@@ -71,6 +72,7 @@
 #include "ui/tab-manager.h"
 #include "ui/tag-preview.h"
 #include "viewer/inline-viewer.h"
+#include "viewer/separate-viewer.h"
 #include "viewer/viewer-window.h"
 #include "ui/tab-selector.h"
 #include "ui/tab-sidebar.h"
@@ -102,6 +104,8 @@ void MainWindow::init(const QStringList &args, const QMap<QString, QString> &par
 	QApplication::instance()->setAttribute(Qt::AA_DontShowIconsInMenus, true);
 #endif
 	ui->setupUi(this);
+	setMenuIcons();
+	WallTile::setButtons(ImageActions::shownButtons(m_settings), m_settings->value("Interface/tileCheck", true).toBool());
 
 	if (m_settings->value("Log/show", true).toBool()) {
 		m_logTab = new LogTab(this);
@@ -603,8 +607,7 @@ void MainWindow::setupWorkspace()
 
 	m_details = new DetailsPanel(m_profile, this);
 	m_detailsDock = addPanel("dockDetails69", tr("Details"), m_details, Qt::RightDockWidgetArea);
-	connect(m_details, &DetailsPanel::open, this, &MainWindow::loadTagNoTab);
-	connect(m_details, &DetailsPanel::openInNewTab, this, &MainWindow::loadTagTab);
+	connectDetails(m_details);
 	connect(this, &MainWindow::tabChanged, m_details, &DetailsPanel::tabChanged);
 	connect(m_details, &DetailsPanel::openImage, this, [this](const QSharedPointer<Image> &img) {
 		auto *tab = qobject_cast<SearchTab*>(ui->tabWidget->currentWidget());
@@ -613,15 +616,6 @@ void MainWindow::setupWorkspace()
 		} else {
 			openViewer({ img }, img, nullptr);
 		}
-	});
-	connect(m_details, &DetailsPanel::saveImage, this, &MainWindow::saveImage);
-	connect(m_details, &DetailsPanel::previewTag, this, [this](const Tag &tag, Site *site) {
-		auto *preview = new TagPreview(m_profile, tag, site, qobject_cast<SearchTab*>(ui->tabWidget->currentWidget()), orderedTabs(), this);
-		connect(preview, &TagPreview::open, this, &MainWindow::loadTagNoTab);
-		connect(preview, &TagPreview::openInNewTab, this, &MainWindow::loadTagTab);
-		connect(preview, &TagPreview::changeSearch, m_details, &DetailsPanel::changeSearch);
-		connect(preview, &TagPreview::goToTab, this, [this](SearchTab *tab) { ui->tabWidget->setCurrentWidget(tab); });
-		preview->showAt(QCursor::pos());
 	});
 	ui->centralwidget->installEventFilter(this);
 	m_lock = new LockScreen(m_settings, this);
@@ -749,6 +743,22 @@ void MainWindow::setTabOrder(const QList<SearchTab*> &tabs)
 	updateTabs();
 }
 
+// What the tags and the buttons of the details do, in this window or next to a picture in its own window
+void MainWindow::connectDetails(DetailsPanel *details)
+{
+	connect(details, &DetailsPanel::open, this, &MainWindow::loadTagNoTab);
+	connect(details, &DetailsPanel::openInNewTab, this, &MainWindow::loadTagTab);
+	connect(details, &DetailsPanel::saveImage, this, &MainWindow::saveImage);
+	connect(details, &DetailsPanel::previewTag, this, [this, details](const Tag &tag, Site *site) {
+		auto *preview = new TagPreview(m_profile, tag, site, qobject_cast<SearchTab*>(ui->tabWidget->currentWidget()), orderedTabs(), details);
+		connect(preview, &TagPreview::open, this, &MainWindow::loadTagNoTab);
+		connect(preview, &TagPreview::openInNewTab, this, &MainWindow::loadTagTab);
+		connect(preview, &TagPreview::changeSearch, details, &DetailsPanel::changeSearch);
+		connect(preview, &TagPreview::goToTab, this, [this](SearchTab *tab) { ui->tabWidget->setCurrentWidget(tab); });
+		preview->showAt(QCursor::pos());
+	});
+}
+
 void MainWindow::saveImage(const QSharedPointer<Image> &img)
 {
 	auto *tab = qobject_cast<SearchTab*>(ui->tabWidget->currentWidget());
@@ -756,7 +766,21 @@ void MainWindow::saveImage(const QSharedPointer<Image> &img)
 		tab->saveImage(img);
 		return;
 	}
-	m_downloadQueue->add(DownloadQueue::Manual, new ImageDownloader(m_profile, img, m_settings->value("Save/filename").toString(), m_settings->value("Save/path").toString(), 1, true, true, m_downloadQueue));
+	if (ImageActions::existingFiles(img, m_profile).isEmpty()) {
+		ImageActions::save(m_profile, m_downloadQueue, img);
+	}
+}
+
+void MainWindow::addToDownloads(const QSharedPointer<Image> &img)
+{ m_downloadsTab->batchAddUnique(DownloadQueryImage(m_settings, img, img->parentSite())); }
+
+ImageContextMenu *MainWindow::imageMenu(const QSharedPointer<Image> &img, const QList<QSharedPointer<Image>> &images, SearchTab *tab, QWidget *parent)
+{
+	auto *menu = new ImageContextMenu(m_profile, m_downloadQueue, img, this, tab, parent);
+	menu->setAttribute(Qt::WA_DeleteOnClose);
+	const QPointer<SearchTab> safeTab = tab;
+	connect(menu, &ImageContextMenu::openWindow, this, [this, img, images, safeTab]() { openWindow(images, img, safeTab); });
+	return menu;
 }
 
 void MainWindow::openViewer(const QList<QSharedPointer<Image>> &images, const QSharedPointer<Image> &image, SearchTab *tab)
@@ -765,16 +789,9 @@ void MainWindow::openViewer(const QList<QSharedPointer<Image>> &images, const QS
 		m_viewer = new InlineViewer(m_profile, m_downloadQueue, ui->centralwidget);
 		connect(m_viewer, &InlineViewer::imageChanged, m_details, &DetailsPanel::lockImage);
 		connect(m_viewer, &InlineViewer::closed, m_details, &DetailsPanel::unlockImage);
-		connect(m_viewer, &InlineViewer::separateWindow, this, [this](const QSharedPointer<Image> &img) {
-			auto *current = qobject_cast<SearchTab*>(ui->tabWidget->currentWidget());
-			auto *viewer = new ViewerWindow({ img }, img, img->parentSite(), m_profile, this, current);
-			connect(viewer, SIGNAL(linkClicked(QString)), this, SLOT(loadTagNoTab(QString)));
-			viewer->show();
-		});
+		connect(m_viewer, &InlineViewer::separateWindow, this, &MainWindow::openWindow);
 		connect(m_viewer, &InlineViewer::contextMenu, this, [this](const QSharedPointer<Image> &img) {
-			auto *menu = new ImageContextMenu(m_settings, img, this, m_viewer);
-			menu->setAttribute(Qt::WA_DeleteOnClose);
-			menu->popup(QCursor::pos());
+			imageMenu(img, m_viewer->images(), m_viewer->tab(), m_viewer)->popup(QCursor::pos());
 		});
 	}
 	if (m_viewer->isFull()) {
@@ -782,6 +799,49 @@ void MainWindow::openViewer(const QList<QSharedPointer<Image>> &images, const QS
 	}
 	m_viewer->setGeometry(ui->centralwidget->rect());
 	m_viewer->open(images, image, tab);
+}
+
+// A picture in its own window
+void MainWindow::openWindow(const QList<QSharedPointer<Image>> &images, const QSharedPointer<Image> &image, SearchTab *tab)
+{
+	const bool reuse = m_settings->value("Viewer/singleWindow", false).toBool();
+
+	// The original Grabber window
+	if (!m_workspace || m_settings->value("Extras/originalWindow", false).toBool()) {
+		auto *last = qobject_cast<ViewerWindow*>(m_lastWindow);
+		if (reuse && last != nullptr) {
+			last->reuse(images, image, image->parentSite());
+			last->activateWindow();
+			return;
+		}
+		auto *viewer = new ViewerWindow(images, image, image->parentSite(), m_profile, this, tab);
+		if (tab != nullptr) {
+			connect(viewer, SIGNAL(linkClicked(QString)), tab, SLOT(setTags(QString)));
+		} else {
+			connect(viewer, SIGNAL(linkClicked(QString)), this, SLOT(loadTagNoTab(QString)));
+		}
+		connect(viewer, SIGNAL(poolClicked(int, QString)), this, SLOT(addPoolTab(int, QString)));
+		viewer->show();
+		m_lastWindow = viewer;
+		return;
+	}
+
+	auto *window = qobject_cast<SeparateViewer*>(m_lastWindow);
+	if (window == nullptr || !reuse) {
+		window = new SeparateViewer(m_profile, m_downloadQueue);
+		window->setWindowIcon(windowIcon());
+		connect(this, &MainWindow::destroyed, window, &QWidget::deleteLater);
+		connectDetails(window->details());
+		connect(window->details(), &DetailsPanel::open, this, [this]() {
+			raise();
+			activateWindow();
+		});
+		connect(window->viewer(), &InlineViewer::contextMenu, this, [this, window](const QSharedPointer<Image> &img) {
+			imageMenu(img, window->viewer()->images(), window->viewer()->tab(), window)->popup(QCursor::pos());
+		});
+		m_lastWindow = window;
+	}
+	window->open(images, image, tab);
 }
 
 bool MainWindow::eventFilter(QObject *object, QEvent *event)
@@ -809,15 +869,14 @@ void MainWindow::goToSearch()
 
 void MainWindow::sidebarMenu(SearchTab *tab)
 {
-	const QColor color = uiColors().text;
 	QMenu menu(this);
-	menu.addAction(icon69("lock", color), tab->isLocked() ? tr("Unlock tab") : tr("Lock tab"), this, [this, tab]() {
+	menu.addAction(menuIcon69("lock"), tab->isLocked() ? tr("Unlock tab") : tr("Lock tab"), this, [this, tab]() {
 		tab->setLocked(!tab->isLocked());
 		updateTabTitle(tab);
 		m_tabSidebar->refresh();
 		updateTabs();
 	});
-	QAction *close = menu.addAction(icon69("close", color), tr("Close tab"), this, [tab]() { tab->close(); });
+	QAction *close = menu.addAction(menuIcon69("close"), tr("Close tab"), this, [tab]() { tab->close(); });
 	close->setEnabled(!tab->isLocked());
 	QAction *closeOthers = menu.addAction(tr("Close the other tabs"), this, [this, tab]() {
 		int count = 0;
@@ -837,7 +896,7 @@ void MainWindow::sidebarMenu(SearchTab *tab)
 	});
 	closeOthers->setEnabled(m_tabs.count() > 1);
 	menu.addSeparator();
-	menu.addAction(icon69("plus", color), tr("New tab"), this, [this]() { addTab(); });
+	menu.addAction(menuIcon69("plus"), tr("New tab"), this, [this]() { addTab(); });
 	menu.addAction(tr("Add many tabs..."), this, &MainWindow::addTabs);
 	menu.addAction(ui->actionRestoreLastClosedTab);
 	menu.exec(QCursor::pos());
@@ -849,6 +908,20 @@ MainWindow::~MainWindow()
 {
 	delete ui;
 	ui = nullptr;
+}
+
+// 69: line icons for the menus at the top
+void MainWindow::setMenuIcons()
+{
+	const QList<QPair<QAction*, QString>> icons {
+		{ ui->actionOptions, "gear" }, { ui->actionFolder, "folder" }, { ui->actionQuit, "exit" }, { ui->actionAboutGrabber, "info" }, { ui->actionAboutQt, "info" },
+		{ ui->actionAddtab, "tabPlus" }, { ui->actionAddTabs, "stack" }, { ui->actionAddpooltab, "all" }, { ui->actionClosetab, "close" }, { ui->actionRestoreLastClosedTab, "undo" },
+		{ ui->actionSettingsFolder, "folder" }, { ui->actionAboutWebsite, "browser" }, { ui->actionAboutReportBug, "bug" }, { ui->actionAboutGithub, "code" },
+		{ ui->actionSaveDownloadsList, "saveAs" }, { ui->actionLoadDownloadsList, "file" }, { ui->actionDonatePaypal, "heart" }, { ui->actionDonatePatreon, "heart" },
+	};
+	for (const auto &pair : icons) {
+		pair.first->setIcon(menuIcon69(pair.second));
+	}
 }
 
 void MainWindow::focusSearch()
@@ -1207,17 +1280,19 @@ void MainWindow::changeEvent(QEvent *event)
 // Save tabs and settings on close
 void MainWindow::closeEvent(QCloseEvent *event)
 {
+	const bool restarting = qApp->property("restart69").toBool();
+
 	// Close to tray
 	bool tray = m_settings->value("Monitoring/enableTray", false).toBool();
 	bool closeToTray = m_settings->value("Monitoring/closeToTray", false).toBool();
-	if (tray && closeToTray && m_trayIcon != nullptr && m_trayIcon->isVisible() && !m_closeFromTray) {
+	if (!restarting && tray && closeToTray && m_trayIcon != nullptr && m_trayIcon->isVisible() && !m_closeFromTray) {
 		hide();
 		event->ignore();
 		return;
 	}
 
 	// Confirm before closing if there is a batch download or multiple tabs
-	if (m_settings->value("confirm_close", true).toBool() && (m_tabs.count() > 1 || m_downloadsTab->isDownloading())) {
+	if (!restarting && m_settings->value("confirm_close", true).toBool() && (m_tabs.count() > 1 || m_downloadsTab->isDownloading())) {
 		QMessageBox msgBox(this);
 		msgBox.setText(tr("Are you sure you want to quit?"));
 		msgBox.setIcon(QMessageBox::Warning);
@@ -1261,6 +1336,13 @@ void MainWindow::closeEvent(QCloseEvent *event)
 	DONE();
 	m_loaded = false;
 
+	// The windows of the pictures belong to this one
+	for (QWidget *widget : QApplication::topLevelWidgets()) {
+		if (qobject_cast<SeparateViewer*>(widget) != nullptr || qobject_cast<ViewerWindow*>(widget) != nullptr) {
+			widget->close();
+		}
+	}
+
 	// Ensore the tray icon is hidden quickly on close
 	if (m_trayIcon != nullptr && m_trayIcon->isVisible()) {
 		m_trayIcon->hide();
@@ -1277,13 +1359,25 @@ void MainWindow::options()
 	connect(options, &OptionsWindow::languageChanged, &m_languageLoader, &LanguageLoader::setLanguage);
 	connect(options, &OptionsWindow::settingsChanged, m_settingsDock, &SettingsDock::reset);
 	connect(options, &QDialog::accepted, this, &MainWindow::optionsClosed);
+	connect(options, &OptionsWindow::restartNeeded, this, &MainWindow::restart);
 	options->show();
 
 	DONE();
 }
 
+// Close and start again, see main.cpp
+void MainWindow::restart()
+{
+	qApp->setProperty("restart69", true);
+	QTimer::singleShot(0, this, [this]() {
+		close();
+		qApp->quit();
+	});
+}
+
 void MainWindow::optionsClosed()
 {
+	WallTile::setButtons(ImageActions::shownButtons(m_settings), m_settings->value("Interface/tileCheck", true).toBool());
 	for (SearchTab *tab : qAsConst(m_tabs)) {
 		tab->optionsChanged();
 		tab->updateCheckboxes();
@@ -1378,12 +1472,12 @@ void MainWindow::tabContextMenuRequested(const QPoint &pos)
 		auto *tab = dynamic_cast<SearchTab*>(ui->tabWidget->widget(tabIndex));
 		if (tab != nullptr && tab->maximumWidth() != 16777214) {
 			if (tab->isLocked()) {
-				menu->addAction(QIcon(":/images/icons/unlock.png"), tr("Unlock tab"), [this, tab]() {
+				menu->addAction(menuIcon69("lock"), tr("Unlock tab"), [this, tab]() {
 					tab->setLocked(false);
 					updateTabTitle(tab);
 				});
 			} else {
-				menu->addAction(QIcon(":/images/icons/lock.png"), tr("Lock tab"), [this, tab]() {
+				menu->addAction(menuIcon69("lock"), tr("Lock tab"), [this, tab]() {
 					tab->setLocked(true);
 					updateTabTitle(tab);
 				});

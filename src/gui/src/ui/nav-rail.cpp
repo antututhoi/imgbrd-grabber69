@@ -59,7 +59,7 @@ void RailButton::paintEvent(QPaintEvent *event)
 		painter.drawRoundedRect(pill, 14, 14);
 	}
 	const QColor color = on ? c.onTonal : (m_hover ? c.text : c.dim);
-	drawIcon69(painter, m_icon, QRectF(pill.center() - QPointF(10, 10), QSizeF(20, 20)), color, on ? 2.2 : 1.9);
+	drawIcon69(painter, m_icon, QRectF(pill.center() - QPointF(10, 10), QSizeF(20, 20)), color);
 
 	QFont font = this->font();
 	font.setPixelSize(11);

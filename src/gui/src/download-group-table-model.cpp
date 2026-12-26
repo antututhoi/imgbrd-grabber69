@@ -7,6 +7,7 @@
 #include "helpers.h"
 #include "models/profile.h"
 #include "models/site.h"
+#include "ui/ui-colors.h"
 
 
 DownloadGroupTableModel::DownloadGroupTableModel(Profile *profile, QList<DownloadQueryGroup> &downloads, QWidget *parent)
@@ -66,9 +67,9 @@ QVariant DownloadGroupTableModel::data(const QModelIndex &index, int role) const
 	if (role == Qt::DecorationRole && index.column() == 0) {
 		static QList<QIcon> s_iconMap
 		{
-			QIcon(":/images/status/pending.png"),
-			QIcon(":/images/status/downloading.png"),
-			QIcon(":/images/status/ok.png"),
+			menuIcon69("clock"),
+			icon69("download", QColor("#4a9eff")),
+			icon69("check", QColor("#3fbf73")),
 		};
 		int status = m_statuses.contains(row) ? m_statuses[row] : (download.progressVal <= 0 ? 0 : (download.progressVal >= download.total ? 2 : 1));
 		if (status >= s_iconMap.count()) {

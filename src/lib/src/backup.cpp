@@ -1,4 +1,6 @@
 #include "backup.h"
+#include <QCoreApplication>
+#include <QDir>
 #include <QFile>
 #include <QHash>
 #include <QSettings>
@@ -136,4 +138,101 @@ bool loadBackup(Profile *profile, const QString &filePath)
 	// TODO(Bionus): restore.igl, tabs.json
 
 	return true;
+}
+
+
+static const QStringList restoredFiles { "settings.ini", "favorites.json", "viewitlater.txt", "ignore.txt", "wordsc.txt", "blacklist.txt", "monitors.json", "restore.igl", "tabs.json", "history.json", "md5s.txt", "md5s.sqlite", "filenamehistory.txt", "69-liked.jsonl", "69-searches.json" };
+static const QString pendingFolder = QStringLiteral("restore-pending");
+
+QString restoreSafetyFile()
+{ return QStringLiteral("backup-before-restore.zip"); }
+
+bool prepareRestore(Profile *profile, const QString &filePath, QString *error)
+{
+	auto fail = [error](const QString &message) {
+		log(message, Logger::Error);
+		if (error != nullptr) {
+			*error = message;
+		}
+		return false;
+	};
+
+	const QString target = profile->getPath() + "/" + pendingFolder;
+	const QString temp = target + ".tmp";
+	QDir(temp).removeRecursively();
+	QDir(target).removeRecursively();
+	if (!QDir().mkpath(temp)) {
+		return fail(QCoreApplication::translate("Backup", "The folder of the program can't be written."));
+	}
+	if (!unzipFile(filePath, temp)) {
+		QDir(temp).removeRecursively();
+		return fail(QCoreApplication::translate("Backup", "The file could not be opened as a backup."));
+	}
+
+	// Any other ZIP file would "work" and do nothing
+	bool known = false;
+	for (const QString &file : restoredFiles) {
+		known = known || QFile::exists(temp + "/" + file);
+	}
+	if (!known) {
+		QDir(temp).removeRecursively();
+		return fail(QCoreApplication::translate("Backup", "This ZIP file is not a Grabber backup."));
+	}
+
+	const QString safety = profile->getPath() + "/" + restoreSafetyFile();
+	QFile::remove(safety);
+	if (!saveBackup(profile, safety)) {
+		QDir(temp).removeRecursively();
+		return fail(QCoreApplication::translate("Backup", "The data you have now could not be saved first."));
+	}
+
+	// Only complete folders have the final name
+	if (!QDir().rename(temp, target)) {
+		QDir(temp).removeRecursively();
+		return fail(QCoreApplication::translate("Backup", "The folder of the program can't be written."));
+	}
+	return true;
+}
+
+bool applyPendingRestore(const QString &profilePath)
+{
+	const QString source = profilePath + "/" + pendingFolder;
+	if (!QDir(source).exists()) {
+		return false;
+	}
+
+	bool ok = true;
+	for (const QString &file : restoredFiles) {
+		const QString from = source + "/" + file;
+		const QString to = profilePath + "/" + file;
+		if (!QFile::exists(from)) {
+			continue;
+		}
+		if ((QFile::exists(to) && !QFile::remove(to)) || !QFile::copy(from, to)) {
+			log("Could not restore " + file, Logger::Error);
+			ok = false;
+		}
+	}
+	const QMap<QString, QString> folders { { "thumbs", savePath("thumbs") }, { "webservices", profilePath + "/webservices" } };
+	for (auto it = folders.constBegin(); it != folders.constEnd(); ++it) {
+		if (QDir(source + "/" + it.key()).exists() && !copyRecursively(source + "/" + it.key(), it.value(), true)) {
+			log("Could not restore " + it.key(), Logger::Error);
+			ok = false;
+		}
+	}
+
+	// The backup was made while the program was open, this is not a crash
+	{
+		QSettings settings(profilePath + "/settings.ini", QSettings::IniFormat);
+		settings.setValue("crashed", false);
+	}
+
+	// Never try again and again; the files stay there if something went wrong
+	if (ok) {
+		QDir(source).removeRecursively();
+	} else {
+		QDir(source + "-failed").removeRecursively();
+		QDir().rename(source, source + "-failed");
+	}
+	return ok;
 }

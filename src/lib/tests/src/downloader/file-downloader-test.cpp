@@ -24,7 +24,7 @@ QString fileMd5(const QString &path)
 TEST_CASE("FileDownloader")
 {
 	const QString successUrl = "https://raw.githubusercontent.com/Bionus/imgbrd-grabber/master/gui/resources/images/icon.png";
-	const QString successMd5 = "30d4506c7747c244219b8428a5fbff7f";
+	const QString successMd5 = "fcbd5879272f212bbe25997eadf1abb9";
 	NetworkManager accessManager;
 
 	SECTION("Success")

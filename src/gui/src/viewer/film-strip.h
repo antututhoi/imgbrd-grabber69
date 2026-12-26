@@ -4,6 +4,7 @@
 #include <QHash>
 #include <QList>
 #include <QPixmap>
+#include <QSet>
 #include <QSharedPointer>
 #include <QWidget>
 
@@ -20,6 +21,7 @@ class FilmStrip : public QWidget
 		explicit FilmStrip(QWidget *parent = nullptr);
 		void setImages(const QList<QSharedPointer<Image>> &images);
 		void setCurrent(int index);
+		void setSelected(const QSet<int> &selected); // pictures with a check mark
 		QSize sizeHint() const override;
 
 	signals:
@@ -40,6 +42,7 @@ class FilmStrip : public QWidget
 		QList<QSharedPointer<Image>> m_images;
 		QHash<const Image*, QPixmap> m_cache;
 		QVariantAnimation *m_animation;
+		QSet<int> m_selected;
 		int m_current = -1;
 		int m_hover = -1;
 		double m_scroll = 0;

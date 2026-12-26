@@ -12,6 +12,7 @@
 #include "functions.h"
 #include "models/profile.h"
 #include "search-syntax-highlighter.h"
+#include "ui/ui-colors.h"
 
 
 TextEdit::TextEdit(Profile *profile, QWidget *parent)
@@ -200,14 +201,14 @@ void TextEdit::openCustomContextMenu(const QPoint &pos)
 				}
 				if (!text.isEmpty()) {
 					if (m_favorites.contains(Favorite(text))) {
-						favs->addAction(QIcon(":/images/icons/remove.png"), tr("Remove"), this, SLOT(unsetFavorite()));
+						favs->addAction(menuIcon69("minus"), tr("Remove"), this, SLOT(unsetFavorite()));
 					} else {
-						favs->addAction(QIcon(":/images/icons/add.png"), tr("Add"), this, SLOT(setFavorite()));
+						favs->addAction(menuIcon69("plus"), tr("Add"), this, SLOT(setFavorite()));
 					}
 					favs->addSeparator();
 				}
 				favs->addActions(favsGroup->actions());
-				favs->setIcon(QIcon(":/images/icons/favorite.png"));
+				favs->setIcon(menuIcon69("star"));
 				favs->setStyleSheet("* { menu-scrollable: 1 }");
 			menu->addMenu(favs);
 		auto *vils = new QMenu(tr("Kept for later"), menu);
@@ -219,45 +220,45 @@ void TextEdit::openCustomContextMenu(const QPoint &pos)
 				}
 				if (!text.isEmpty()) {
 					if (m_viewItLater.contains(text)) {
-						vils->addAction(QIcon(":/images/icons/remove.png"), tr("Remove"), this, SLOT(unsetKfl()));
+						vils->addAction(menuIcon69("minus"), tr("Remove"), this, SLOT(unsetKfl()));
 					} else {
-						vils->addAction(QIcon(":/images/icons/add.png"), tr("Add"), this, SLOT(setKfl()));
+						vils->addAction(menuIcon69("plus"), tr("Add"), this, SLOT(setKfl()));
 					}
 					vils->addSeparator();
 				}
 				vils->addActions(vilsGroup->actions());
-				vils->setIcon(QIcon(":/images/icons/book.png"));
+				vils->setIcon(menuIcon69("clock"));
 			menu->addMenu(vils);
 		auto *ratings = new QMenu(tr("Ratings"), menu);
 			auto *ratingsGroup = new QActionGroup(favs);
 				ratingsGroup->setExclusive(true);
 				connect(ratingsGroup, &QActionGroup::triggered, this, &TextEdit::insertFav);
-					ratingsGroup->addAction(QIcon(":/images/ratings/general.png"), "rating:general");
-					ratingsGroup->addAction(QIcon(":/images/ratings/safe.png"), "rating:safe");
-					ratingsGroup->addAction(QIcon(":/images/ratings/questionable.png"), "rating:questionable");
-					ratingsGroup->addAction(QIcon(":/images/ratings/explicit.png"), "rating:explicit");
+					ratingsGroup->addAction(icon69("dotFull", QColor("#3fbf73")), "rating:general");
+					ratingsGroup->addAction(icon69("dotFull", QColor("#4a9eff")), "rating:safe");
+					ratingsGroup->addAction(icon69("dotFull", QColor("#ffc83d")), "rating:questionable");
+					ratingsGroup->addAction(icon69("dotFull", QColor("#ff5b5b")), "rating:explicit");
 				ratings->addActions(ratingsGroup->actions());
-				ratings->setIcon(QIcon(":/images/ratings/none.png"));
+				ratings->setIcon(menuIcon69("eye"));
 			menu->addMenu(ratings);
 		auto *sortings = new QMenu(tr("Sortings"), menu);
 			auto *sortingsGroup = new QActionGroup(favs);
 				sortingsGroup->setExclusive(true);
 				connect(sortingsGroup, &QActionGroup::triggered, this, &TextEdit::insertFav);
-					sortingsGroup->addAction(QIcon(":/images/sortings/change.png"), "order:change");
-					sortingsGroup->addAction(QIcon(":/images/sortings/change.png"), "order:change_desc");
-					sortingsGroup->addAction(QIcon(":/images/icons/favorite.png"), "order:favcount");
-					sortingsGroup->addAction(QIcon(":/images/sortings/size.png"), "order:filesize");
-					sortingsGroup->addAction(QIcon(":/images/sortings/id.png"), "order:id");
-					sortingsGroup->addAction(QIcon(":/images/sortings/id.png"), "order:id_desc");
-					sortingsGroup->addAction(QIcon(":/images/sortings/landscape.png"), "order:landscape");
-					sortingsGroup->addAction(QIcon(":/images/sortings/pixels.png"), "order:mpixels");
-					sortingsGroup->addAction(QIcon(":/images/sortings/pixels.png"), "order:mpixels_asc");
-					sortingsGroup->addAction(QIcon(":/images/sortings/portrait.png"), "order:portrait");
-					sortingsGroup->addAction(QIcon(":/images/icons/favorite.png"), "order:rank");
-					sortingsGroup->addAction(QIcon(":/images/sortings/score.png"), "order:score");
-					sortingsGroup->addAction(QIcon(":/images/sortings/score.png"), "order:score_asc");
+					sortingsGroup->addAction(menuIcon69("clock"), "order:change");
+					sortingsGroup->addAction(menuIcon69("clock"), "order:change_desc");
+					sortingsGroup->addAction(menuIcon69("star"), "order:favcount");
+					sortingsGroup->addAction(menuIcon69("file"), "order:filesize");
+					sortingsGroup->addAction(menuIcon69("hash"), "order:id");
+					sortingsGroup->addAction(menuIcon69("hash"), "order:id_desc");
+					sortingsGroup->addAction(menuIcon69("wide"), "order:landscape");
+					sortingsGroup->addAction(menuIcon69("full"), "order:mpixels");
+					sortingsGroup->addAction(menuIcon69("full"), "order:mpixels_asc");
+					sortingsGroup->addAction(menuIcon69("tall"), "order:portrait");
+					sortingsGroup->addAction(menuIcon69("star"), "order:rank");
+					sortingsGroup->addAction(menuIcon69("star"), "order:score");
+					sortingsGroup->addAction(menuIcon69("star"), "order:score_asc");
 				sortings->addActions(sortingsGroup->actions());
-				sortings->setIcon(QIcon(":/images/sortings/sort.png"));
+				sortings->setIcon(menuIcon69("sort"));
 			menu->addMenu(sortings);
 		menu->addSeparator();
 			if (!textCursor().selection().isEmpty()) {

@@ -2,14 +2,18 @@
 #include <QApplication>
 #include <QCryptographicHash>
 #include <QDir>
+#include <QEvent>
 #include <QFile>
 #include <QImage>
+#include <QMenu>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPalette>
+#include <QPointer>
 #include <QStyle>
 #include <QScreen>
 #include <QSettings>
+#include <cmath>
 #include <functional>
 #include "ui/ui-colors.h"
 
@@ -88,6 +92,42 @@ namespace
 	}
 }
 
+// Menus with round corners: Windows draws a square behind them unless they are see-through before they are shown
+class MenuShaper : public QObject
+{
+	public:
+		using QObject::QObject;
+
+	protected:
+		bool eventFilter(QObject *object, QEvent *event) override
+		{
+			if (event->type() == QEvent::Polish && object->isWidgetType()) {
+				auto *menu = qobject_cast<QMenu*>(object);
+				if (menu != nullptr && !menu->isVisible() && !menu->testAttribute(Qt::WA_TranslucentBackground)) {
+					menu->setWindowFlags(menu->windowFlags() | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
+					menu->setAttribute(Qt::WA_TranslucentBackground);
+				}
+			}
+			return QObject::eventFilter(object, event);
+		}
+};
+
+static void shapeMenus(bool enabled)
+{
+	#ifdef Q_OS_WIN
+		const bool possible = true;
+	#else
+		const bool possible = qEnvironmentVariableIsSet("GRABBER_ROUND_MENUS"); // needs a compositor
+	#endif
+	static QPointer<MenuShaper> shaper;
+	if (enabled && possible && shaper == nullptr) {
+		shaper = new MenuShaper(qApp);
+		qApp->installEventFilter(shaper);
+	} else if (!enabled && shaper != nullptr) {
+		delete shaper;
+	}
+}
+
 // Fills the @tokens@ of a "69 Material" style sheet and draws its images. Returns false if the theme has no palette.ini.
 bool ThemeLoader::buildMaterial(const QString &dir, QString &css)
 {
@@ -107,7 +147,9 @@ bool ThemeLoader::buildMaterial(const QString &dir, QString &css)
 	const QColor tonal = mix(bg, accent, dark ? 0.26 : 0.16);
 	const QColor onTonal = dark ? mix(accent, Qt::white, 0.45) : mix(accent, Qt::black, 0.4);
 	const double lum = 0.299 * accent.redF() + 0.587 * accent.greenF() + 0.114 * accent.blueF();
-	const QColor onAccent = lum > 0.62 ? QColor("#141414") : QColor("#ffffff");
+	auto linear = [](double v) { return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+	const double light = 0.2126 * linear(accent.redF()) + 0.7152 * linear(accent.greenF()) + 0.0722 * linear(accent.blueF()); // how bright it looks: pure green is very bright
+	const QColor onAccent = lum > 0.62 || light > 0.45 ? QColor("#0a0f0a") : QColor("#ffffff");
 
 	QMap<QString, QColor> tokens {
 		{ "bg", bg }, { "surf", surf }, { "surf2", surf2 }, { "surf_alt", c("surf_alt", surf.name()) }, { "field", c("field", bg.name()) },
@@ -280,6 +322,7 @@ bool ThemeLoader::setTheme(const QString &name)
 
 	QFile f(cssFile);
 	if (!f.open(QFile::ReadOnly | QFile::Text)) {
+		shapeMenus(false);
 		qApp->setStyleSheet(defaultStyleSheet);
 		guessUiColors();
 		return false;
@@ -290,6 +333,7 @@ bool ThemeLoader::setTheme(const QString &name)
 
 	// 69: "69 Material" themes get their colours and images here; their urls are already absolute
 	const bool material = buildMaterial(dir, css);
+	shapeMenus(material);
 	if (material) {
 		defaultStyleSheet.clear(); // the theme sets its own font size
 	} else {

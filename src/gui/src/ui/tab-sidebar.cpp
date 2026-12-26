@@ -110,7 +110,7 @@ class TabDelegate : public QStyledItemDelegate
 					painter->setBrush(selected ? c.tonalHover : c.outline2);
 					painter->drawEllipse(close);
 				}
-				drawIcon69(*painter, "close", close.adjusted(5, 5, -5, -5), selected ? c.onTonal : c.text, 2.2);
+				drawIcon69(*painter, "close", close.adjusted(5, 5, -5, -5), selected ? c.onTonal : c.text);
 			}
 			painter->restore();
 		}
@@ -145,17 +145,16 @@ TabSidebar::TabSidebar(QTabWidget *tabs, QWidget *parent)
 	more->setToolTip(tr("Sort and manage tabs"));
 	more->setFocusPolicy(Qt::NoFocus);
 	connect(more, &QPushButton::clicked, this, [this, more]() {
-		const QColor color = uiColors().text;
 		QMenu menu(this);
-		menu.addAction(icon69("all", color), tr("Tab manager..."), this, &TabSidebar::manage);
+		menu.addAction(menuIcon69("all"), tr("Tab manager..."), this, &TabSidebar::manage);
 		menu.addSeparator();
 		const QStringList sorts { tr("Sort A to Z"), tr("Sort by site"), tr("Most pictures first"), tr("Shuffle"), tr("Reverse") };
 		for (int i = 0; i < sorts.count(); ++i) {
 			menu.addAction(sorts[i], this, [this, i]() { emit sortTabs(i); });
 		}
 		menu.addSeparator();
-		menu.addAction(icon69("play", color), tr("Random tab"), this, &TabSidebar::randomTab);
-		menu.addAction(icon69("close", color), tr("Close duplicates"), this, &TabSidebar::closeDuplicates);
+		menu.addAction(menuIcon69("play"), tr("Random tab"), this, &TabSidebar::randomTab);
+		menu.addAction(menuIcon69("close"), tr("Close duplicates"), this, &TabSidebar::closeDuplicates);
 		menu.exec(more->mapToGlobal(QPoint(0, more->height() + 4)));
 	});
 	header->addWidget(more);

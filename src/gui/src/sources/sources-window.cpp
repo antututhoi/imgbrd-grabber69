@@ -14,6 +14,7 @@
 #include "sources/sources-settings-window.h"
 #include "ui/QAffiche.h"
 #include "ui/QBouton.h"
+#include "ui/ui-colors.h"
 
 
 SourcesWindow::SourcesWindow(Profile *profile, QList<Site*> selected, QWidget *parent)
@@ -21,6 +22,10 @@ SourcesWindow::SourcesWindow(Profile *profile, QList<Site*> selected, QWidget *p
 {
 	setAttribute(Qt::WA_DeleteOnClose);
 	ui->setupUi(this);
+	ui->buttonPresetSave->setIcon(menuIcon69("download"));
+	ui->buttonPresetEdit->setIcon(menuIcon69("edit"));
+	ui->buttonPresetDelete->setIcon(menuIcon69("minus"));
+	ui->buttonPresetAdd->setIcon(menuIcon69("plus"));
 	restoreGeometry(m_profile->getSettings()->value("Sources/geometry").toByteArray());
 
 	addCheckboxes();
@@ -304,7 +309,7 @@ void SourcesWindow::checkForUpdatesReceived(const QString &sourceName, bool isNe
 		}
 
 		int pos = m_siteRows.value(site);
-		m_rows[pos].labels[0]->setPixmap(QPixmap(":/images/icons/update.png"));
+		m_rows[pos].labels[0]->setPixmap(icon69("retry", uiColors().accent).pixmap(16, 16));
 		m_rows[pos].labels[0]->setToolTip(tr("An update for this source is available."));
 	}
 }
@@ -339,7 +344,7 @@ void SourcesWindow::checkForSourceIssuesReceived()
 		}
 
 		int pos = m_siteRows.value(site);
-		m_rows[pos].labels[0]->setPixmap(QPixmap(":/images/icons/warning.png"));
+		m_rows[pos].labels[0]->setPixmap(icon69("warning", QColor("#ffc83d")).pixmap(16, 16));
 		m_rows[pos].labels[0]->setToolTip(desc);
 		m_rows[pos].check->setStyleSheet("QCheckBox { color: red; }");
 		m_rows[pos].check->setToolTip(desc);

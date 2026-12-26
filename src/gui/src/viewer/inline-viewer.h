@@ -36,7 +36,11 @@ class InlineViewer : public QWidget
 		~InlineViewer() override;
 		void open(const QList<QSharedPointer<Image>> &images, const QSharedPointer<Image> &image, SearchTab *tab);
 		QSharedPointer<Image> image() const;
+		const QList<QSharedPointer<Image>> &images() const;
+		SearchTab *tab() const;
 		bool isFull() const;
+		void setOwnWindow(QPushButton **details); // in a separate window; gives the button of the details panel
+		void stop();
 
 	public slots:
 		void next();
@@ -44,11 +48,13 @@ class InlineViewer : public QWidget
 		void closeViewer();
 		void toggleFull();
 		void toggleSlideshow();
+		void toggleSelected();
+		void openSeparate();
 
 	signals:
 		void imageChanged(const QSharedPointer<Image> &img, const QPixmap &pixmap);
 		void closed();
-		void separateWindow(const QSharedPointer<Image> &img);
+		void separateWindow(const QList<QSharedPointer<Image>> &images, const QSharedPointer<Image> &img, SearchTab *tab);
 		void contextMenu(const QSharedPointer<Image> &img);
 
 	protected:
@@ -73,6 +79,7 @@ class InlineViewer : public QWidget
 		void toggleLike();
 		void loadNotes();
 		void refreshButtons();
+		void refreshSelection();
 		void showBars();
 		void placeOverlays();
 		void scheduleSlide();
@@ -97,6 +104,9 @@ class InlineViewer : public QWidget
 		FilmStrip *m_strip;
 		QProgressBar *m_progress;
 		QPushButton *m_previous, *m_next;
+		QPushButton *m_select, *m_panel = nullptr;
+		QMetaObject::Connection m_selectionConnection;
+		bool m_ownWindow = false;
 		QPushButton *m_like, *m_save, *m_notesButton, *m_browser, *m_slides, *m_fullButton, *m_separate, *m_close;
 		QTimer *m_slideTimer, *m_barTimer;
 		bool m_slideshow = false;

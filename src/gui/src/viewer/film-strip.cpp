@@ -33,8 +33,17 @@ void FilmStrip::setImages(const QList<QSharedPointer<Image>> &images)
 {
 	m_images = images;
 	m_cache.clear();
+	m_selected.clear();
 	m_hover = -1;
 	update();
+}
+
+void FilmStrip::setSelected(const QSet<int> &selected)
+{
+	if (m_selected != selected) {
+		m_selected = selected;
+		update();
+	}
 }
 
 void FilmStrip::setCurrent(int index)
@@ -110,6 +119,13 @@ void FilmStrip::paintEvent(QPaintEvent *event)
 			painter.drawPixmap(r.topLeft(), pixmap);
 		}
 		painter.restore();
+		if (m_selected.contains(i)) {
+			const QRectF check(r.right() - 20, r.top() + 4, 17, 17);
+			painter.setPen(Qt::NoPen);
+			painter.setBrush(c.accent);
+			painter.drawEllipse(check);
+			drawIcon69(painter, "check", check.adjusted(3, 3, -3, -3), c.onAccent);
+		}
 		if (i == m_current) {
 			painter.setPen(QPen(c.accent, 3));
 			painter.setBrush(Qt::NoBrush);

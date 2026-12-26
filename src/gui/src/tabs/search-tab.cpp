@@ -23,6 +23,7 @@
 #include "functions.h"
 #include "helpers.h"
 #include "image-context-menu.h"
+#include "image-actions.h"
 #include "logger.h"
 #include "main-window.h"
 #include "models/api/api.h"
@@ -37,10 +38,10 @@
 #include "ui/fixed-size-grid-layout.h"
 #include "ui/QBouton.h"
 #include "ui/text-edit.h"
+#include "ui/selection-popup.h"
 #include "ui/ui-colors.h"
 #include "ui/verticalscrollarea.h"
 #include "ui/wall-tile.h"
-#include "viewer/viewer-window.h"
 
 #define FIXED_IMAGE_WIDTH 150
 
@@ -155,12 +156,8 @@ void SearchTab::setupWorkspace()
 	m_selectionBar = new QFrame(this);
 	m_selectionBar->setObjectName("selectionBar");
 	auto *layout = new QHBoxLayout(m_selectionBar);
-	layout->setContentsMargins(16, 7, 8, 7);
+	layout->setContentsMargins(8, 7, 8, 7);
 	layout->setSpacing(6);
-	m_selectionLabel = new QLabel(m_selectionBar);
-	m_selectionLabel->setObjectName("selectionLabel");
-	layout->addWidget(m_selectionLabel);
-	layout->addSpacing(8);
 	auto addButton = [&](const QString &icon, const QString &text, const QString &tooltip, bool main) {
 		auto *button = new QPushButton(icon69(icon, main ? uiColors().onAccent : uiColors().onTonal), text, m_selectionBar);
 		button->setObjectName(main ? "selectionMain" : "selectionButton");
@@ -169,19 +166,12 @@ void SearchTab::setupWorkspace()
 		layout->addWidget(button);
 		return button;
 	};
+	m_selectionShow = addButton("all", QString(), tr("Show the selected pictures of every page"), false);
+	connect(m_selectionShow, &QPushButton::clicked, this, &SearchTab::showSelection);
 	connect(addButton("download", tr("Download"), tr("Download the selected pictures now"), true), &QPushButton::clicked, this, &SearchTab::contextSaveSelected);
 	connect(addButton("queue", tr("Add to list"), tr("Add the selected pictures to the Downloads page"), false), &QPushButton::clicked, this, &SearchTab::getSel);
-	connect(addButton("all", tr("All"), tr("Select every picture on this page"), false), &QPushButton::clicked, this, &SearchTab::selectAll);
-	connect(addButton("close", QString(), tr("Clear the selection"), false), &QPushButton::clicked, this, [this]() {
-		const auto images = m_selectedImagesPtrs;
-		for (const auto &img : images) {
-			unselectImage(img);
-			if (m_boutons.contains(img.data())) {
-				m_boutons[img.data()]->setChecked(false);
-			}
-		}
-		updateSelection();
-	});
+	connect(addButton("selected", tr("This page"), tr("Select every picture on this page"), false), &QPushButton::clicked, this, &SearchTab::selectAll);
+	connect(addButton("close", QString(), tr("Clear the selection"), false), &QPushButton::clicked, this, &SearchTab::clearSelection);
 	m_selectionBar->hide();
 
 	polishButtons();
@@ -299,13 +289,98 @@ void SearchTab::applyHide()
 	m_hideButton->style()->polish(m_hideButton);
 }
 
+const QList<QSharedPointer<Image>> &SearchTab::selection() const
+{ return m_selection; }
+int SearchTab::selectionCount() const
+{ return m_selection.count(); }
+
+// The same picture is a new object each time its page is loaded
+static QString selectionKey(const QSharedPointer<Image> &img)
+{
+	const QString site = img->parentSite() != nullptr ? img->parentSite()->url() : QString();
+	if (img->id() != 0) {
+		return site + "/" + QString::number(img->id());
+	}
+	return !img->md5().isEmpty() ? img->md5() : site + "/" + img->url().toString();
+}
+
+bool SearchTab::isSelected(const QSharedPointer<Image> &img) const
+{ return !img.isNull() && !m_selection.isEmpty() && m_selectionKeys.contains(selectionKey(img)); }
+
+void SearchTab::setSelected(const QSharedPointer<Image> &img, bool selected)
+{
+	if (img.isNull()) {
+		return;
+	}
+	const QString key = selectionKey(img);
+	const int index = m_selectionKeys.indexOf(key);
+	if (selected == (index >= 0)) {
+		return;
+	}
+	if (selected) {
+		m_selection.append(img);
+		m_selectionKeys.append(key);
+	} else {
+		m_selection.removeAt(index);
+		m_selectionKeys.removeAt(index);
+	}
+	for (ImagePreview *preview : qAsConst(m_boutons)) {
+		if (preview->image() == img || selectionKey(preview->image()) == key) {
+			preview->setChecked(selected);
+		}
+	}
+	updateSelection();
+}
+
+void SearchTab::refreshSelected(const QSharedPointer<Image> &img)
+{
+	const int index = m_selection.isEmpty() ? -1 : m_selectionKeys.indexOf(selectionKey(img));
+	if (index >= 0) {
+		m_selection[index] = img;
+	}
+}
+
+void SearchTab::clearSelection()
+{
+	if (m_selection.isEmpty()) {
+		return;
+	}
+	m_selection.clear();
+	m_selectionKeys.clear();
+	for (ImagePreview *preview : qAsConst(m_boutons)) {
+		preview->setChecked(false);
+	}
+	updateSelection();
+}
+
+void SearchTab::showSelection()
+{
+	if (m_selection.isEmpty()) {
+		return;
+	}
+	auto *popup = new SelectionPopup(this, this);
+	connect(popup, &SelectionPopup::openImage, this, [this](const QSharedPointer<Image> &img) {
+		if (m_workspace && m_settings->value("Extras/inlineViewer", true).toBool()) {
+			m_parent->openViewer(m_selection.contains(img) ? m_selection : QList<QSharedPointer<Image>> { img }, img, this);
+		} else {
+			m_parent->openWindow(m_selection.contains(img) ? m_selection : QList<QSharedPointer<Image>> { img }, img, this);
+		}
+	});
+	QWidget *area = ui_scrollAreaResults != nullptr ? static_cast<QWidget*>(ui_scrollAreaResults) : this;
+	popup->showOver(area, m_selectionBar != nullptr && m_selectionBar->isVisible() ? m_selectionBar->height() + 22 : 14);
+}
+
 void SearchTab::updateSelection()
 {
+	emit selectionChanged();
+	if (ui_buttonGetSel != nullptr) {
+		ui_buttonGetSel->setEnabled(!m_selection.isEmpty());
+	}
 	if (m_selectionBar == nullptr) {
 		return;
 	}
 
-	const int count = m_selectedImagesPtrs.count();
+	const int count = m_selection.count();
 	for (ImagePreview *preview : qAsConst(m_boutons)) {
 		if (preview->tile() != nullptr) {
 			preview->tile()->setSelecting(count > 0);
@@ -316,7 +391,7 @@ void SearchTab::updateSelection()
 		m_selectionBar->hide();
 		return;
 	}
-	m_selectionLabel->setText(tr("%n selected", "", count));
+	m_selectionShow->setText(tr("%n selected", "", count));
 	m_selectionBar->adjustSize();
 	const QWidget *area = ui_scrollAreaResults != nullptr ? static_cast<QWidget*>(ui_scrollAreaResults) : this;
 	const QPoint corner = area->mapTo(this, QPoint(0, 0));
@@ -329,8 +404,10 @@ void SearchTab::updateSelection()
 void SearchTab::selectAll()
 {
 	for (ImagePreview *preview : qAsConst(m_boutons)) {
-		if (!preview->image()->isGallery()) {
-			selectImage(preview->image());
+		const QSharedPointer<Image> &img = preview->image();
+		if (!img->isGallery() && !preview->isHidden() && !isSelected(img)) {
+			m_selection.append(img);
+			m_selectionKeys.append(selectionKey(img));
 			preview->setChecked(true);
 		}
 	}
@@ -638,9 +715,11 @@ void SearchTab::clear()
 	m_pages.clear();
 	m_images.clear();
 
-	m_selectedImagesPtrs.clear();
-	m_selectedImages.clear();
-	updateSelection();
+	// The selection stays for the next page (the original layout can't show it), but Shift + click starts again
+	if (m_selectionBar == nullptr) {
+		clearSelection();
+	}
+	m_lastToggle = -1;
 	m_thumbnailsLoading.clear();
 	m_validImages.clear();
 }
@@ -1193,42 +1272,22 @@ QWidget *SearchTab::createImageThumbnail()
 
 void SearchTab::thumbnailContextMenu(QMenu *menu, const QSharedPointer<Image> &img)
 {
+	Q_UNUSED(menu)
 	Q_UNUSED(img)
-
-	QAction *first = menu->actions().first();
-
-	// Save selected
-	if (!m_selectedImagesPtrs.empty()) {
-		auto *actionSaveSelected = new QAction(QIcon(":/images/icons/save.png"), tr("Save selected"), menu);
-		connect(actionSaveSelected, &QAction::triggered, this, &SearchTab::contextSaveSelected);
-		menu->insertAction(first, actionSaveSelected);
-	}
 }
 
 void SearchTab::contextSaveSelected()
 {
-	const QString fn = m_settings->value("Save/filename").toString();
-	const QString path = m_settings->value("Save/path").toString();
-
-	for (const QSharedPointer<Image> &img : qAsConst(m_selectedImagesPtrs)) {
-		auto *downloader = new ImageDownloader(m_profile, img, fn, path, 1, true, true, this);
-		if (m_boutons.contains(img.data())) {
-			connect(downloader, &ImageDownloader::downloadProgress, this, [this](const QSharedPointer<Image> &img, qint64 v1, qint64 v2) {
-				ImagePreview *preview = m_boutons.value(img.data(), nullptr);
-				if (preview != nullptr) {
-					preview->setDownloadProgress(v1, v2);
-				}
-			});
-			connect(downloader, &ImageDownloader::saved, this, [this](const QSharedPointer<Image> &img) {
-				ImagePreview *preview = m_boutons.value(img.data(), nullptr);
-				if (preview != nullptr) {
-					preview->setDownloadProgress(0, 0);
-					preview->refreshSaved();
-				}
-			});
-		}
-		m_downloadQueue->add(DownloadQueue::Manual, downloader);
+	const QList<QSharedPointer<Image>> images = m_selection;
+	for (const QSharedPointer<Image> &img : images) {
+		ImageActions::save(m_profile, m_downloadQueue, img, [this, img](ImageDownloader *downloader) {
+			ImagePreview *preview = m_boutons.value(img.data(), nullptr);
+			if (preview != nullptr) {
+				preview->watchDownload(downloader);
+			}
+		});
 	}
+	clearSelection();
 }
 
 
@@ -1294,13 +1353,19 @@ void SearchTab::addResultsImage(const QSharedPointer<Image> &img, Page *page, bo
 	FixedSizeGridLayout *layout = m_layouts[layoutKey];
 	layout->insertWidget(relativePosition, widget);
 
+	if (isSelected(img)) {
+		refreshSelected(img);
+		preview->setChecked(true);
+	}
 	if (preview->tile() != nullptr) {
-		preview->tile()->setSelecting(!m_selectedImagesPtrs.isEmpty());
+		preview->tile()->setSelecting(!m_selection.isEmpty());
 		connect(preview, &ImagePreview::hovered, this, [this, preview]() { emit imageHovered(preview->image(), preview->tile()->pixmap()); });
 		connect(preview, &ImagePreview::pixmapChanged, this, &SearchTab::previewsChanged);
 	}
 	connect(preview, &ImagePreview::finished, this, &SearchTab::finishedLoadingPreview);
 	connect(preview, &ImagePreview::clicked, [this, absolutePosition]() { this->openImage(absolutePosition); });
+	connect(preview, &ImagePreview::windowRequested, this, [this, img]() { openInWindow(img); });
+	connect(preview, &ImagePreview::queueRequested, this, [this, img]() { emit batchAddUnique(DownloadQueryImage(m_settings, img, img->parentSite())); });
 	connect(preview, &ImagePreview::toggled, [this, absolutePosition](bool toggle, bool range) { this->toggleImage(absolutePosition, toggle, range); });
 	preview->load();
 }
@@ -1365,20 +1430,11 @@ void SearchTab::historyNext()
 
 void SearchTab::getSel()
 {
-	if (m_selectedImagesPtrs.empty()) {
-		return;
-	}
-
-	for (const QSharedPointer<Image> &img : qAsConst(m_selectedImagesPtrs)) {
+	const QList<QSharedPointer<Image>> images = m_selection;
+	for (const QSharedPointer<Image> &img : images) {
 		emit batchAddUnique(DownloadQueryImage(m_settings, img, img->parentSite()));
 	}
-
-	m_selectedImagesPtrs.clear();
-	m_selectedImages.clear();
-	for (auto *l : qAsConst(m_boutons)) {
-		l->setChecked(false);
-	}
-	updateSelection();
+	clearSelection();
 }
 
 void SearchTab::updateCheckboxes()
@@ -1454,30 +1510,26 @@ void SearchTab::openImage(const QSharedPointer<Image> &image)
 
 	// 69: viewer inside the window, with the pictures which are not hidden
 	if (m_workspace && m_settings->value("Extras/inlineViewer", true).toBool()) {
-		QList<QSharedPointer<Image>> visible;
-		for (const auto &img : qAsConst(m_images)) {
-			ImagePreview *preview = m_boutons.value(img.data(), nullptr);
-			if (img == image || preview == nullptr || !preview->isHidden()) {
-				visible.append(img);
-			}
-		}
-		m_parent->openViewer(visible, image, this);
-		return;
+		m_parent->openViewer(visibleImages(image), image, this);
+	} else {
+		openInWindow(image);
 	}
-
-	if (m_settings->value("Viewer/singleWindow", false).toBool() && !m_lastViewerWindow.isNull()) {
-		m_lastViewerWindow->reuse(m_images, image, image->parentSite());
-		m_lastViewerWindow->activateWindow();
-		return;
-	}
-
-	auto *viewer = new ViewerWindow(m_images, image, image->parentSite(), m_profile, m_parent, this);
-	connect(viewer, SIGNAL(linkClicked(QString)), this, SLOT(setTags(QString)));
-	connect(viewer, SIGNAL(poolClicked(int, QString)), m_parent, SLOT(addPoolTab(int, QString)));
-	viewer->show();
-
-	m_lastViewerWindow = viewer;
 }
+
+QList<QSharedPointer<Image>> SearchTab::visibleImages(const QSharedPointer<Image> &image) const
+{
+	QList<QSharedPointer<Image>> visible;
+	for (const auto &img : qAsConst(m_images)) {
+		ImagePreview *preview = m_boutons.value(img.data(), nullptr);
+		if (img == image || preview == nullptr || !preview->isHidden()) {
+			visible.append(img);
+		}
+	}
+	return visible;
+}
+
+void SearchTab::openInWindow(const QSharedPointer<Image> &img)
+{ m_parent->openWindow(visibleImages(img), img, this); }
 
 
 void SearchTab::mousePressEvent(QMouseEvent *e)
@@ -1490,65 +1542,28 @@ void SearchTab::mousePressEvent(QMouseEvent *e)
 }
 
 
-void SearchTab::selectImage(const QSharedPointer<Image> &img)
+void SearchTab::toggleImage(int id, bool toggle, bool range)
 {
-	if (!m_selectedImagesPtrs.contains(img)) {
-		m_selectedImagesPtrs.append(img);
-		m_selectedImages.append(img->url());
-	}
-}
-
-void SearchTab::unselectImage(const QSharedPointer<Image> &img)
-{
-	if (m_selectedImagesPtrs.contains(img)) {
-		const int pos = m_selectedImagesPtrs.indexOf(img);
-		m_selectedImagesPtrs.removeAt(pos);
-		m_selectedImages.removeAt(pos);
-	}
-}
-
-void SearchTab::toggleImage(const QSharedPointer<Image> &img)
-{
-	// Sometimes happen with range selection when an image hasn't loaded yet
-	if (!m_boutons.contains(img.data())) {
+	if (id < 0 || id >= m_images.count()) {
 		return;
 	}
 
-	const bool selected = m_selectedImagesPtrs.contains(img);
-	m_boutons[img.data()]->setChecked(!selected);
-
-	if (selected) {
-		const int pos = m_selectedImagesPtrs.indexOf(img);
-		m_selectedImagesPtrs.removeAt(pos);
-		m_selectedImages.removeAt(pos);
-	} else {
-		m_selectedImagesPtrs.append(img);
-		m_selectedImages.append(img->url());
-	}
-}
-
-void SearchTab::toggleImage(int id, bool toggle, bool range)
-{
-	if (toggle) {
-		selectImage(m_images[id]);
-	} else {
-		unselectImage(m_images[id]);
-	}
-
-	if (range) {
-		if (id > m_lastToggle) {
-			for (int i = m_lastToggle + 1; i < id; ++i) {
-				toggleImage(m_images[i]);
-			}
-		} else {
-			for (int i = m_lastToggle - 1; i > id; --i) {
-				toggleImage(m_images[i]);
-			}
+	// Shift + click: everything since the last click becomes like this one
+	QList<int> ids { id };
+	if (range && m_lastToggle >= 0 && m_lastToggle < m_images.count()) {
+		for (int i = qMin(id, m_lastToggle); i <= qMax(id, m_lastToggle); ++i) {
+			ids.append(i);
 		}
 	}
-
+	for (int i : qAsConst(ids)) {
+		const QSharedPointer<Image> &img = m_images[i];
+		// Sometimes happen with range selection when an image hasn't loaded yet
+		ImagePreview *preview = m_boutons.value(img.data(), nullptr);
+		if (preview != nullptr && (i == id || !preview->isHidden())) {
+			setSelected(img, toggle);
+		}
+	}
 	m_lastToggle = id;
-	updateSelection();
 }
 
 

@@ -21,6 +21,7 @@ namespace Ui
 class SearchTab;
 class DetailsPanel;
 class FavoritesTab;
+class ImageContextMenu;
 class InlineViewer;
 class LikedTab;
 class LockScreen;
@@ -52,11 +53,15 @@ class MainWindow : public QMainWindow
 		~MainWindow() override;
 		Ui::MainWindow *ui;
 		Site *getSelectedSiteOrDefault();
+		ImageContextMenu *imageMenu(const QSharedPointer<Image> &img, const QList<QSharedPointer<Image>> &images, SearchTab *tab, QWidget *parent); // 69: show it with popup()
+		void saveImage(const QSharedPointer<Image> &img); // 69
+		void addToDownloads(const QSharedPointer<Image> &img); // 69
 
 	public slots:
 		// Menus
 		void options();
 		void optionsClosed();
+		void restart(); // 69
 		void aboutAuthor();
 		void aboutWebsite();
 		void aboutGithub();
@@ -94,6 +99,7 @@ class MainWindow : public QMainWindow
 		void tabPrev();
 		void setCurrentTab(QWidget *widget);
 		void openViewer(const QList<QSharedPointer<Image>> &images, const QSharedPointer<Image> &image, SearchTab *tab); // 69
+		void openWindow(const QList<QSharedPointer<Image>> &images, const QSharedPointer<Image> &image, SearchTab *tab); // 69
 		// Tag list
 		void loadMd5(const QString &path, bool newTab = true, bool background = true, bool save = true, SearchTab *source = nullptr);
 		void loadTag(const QString &tag, bool newTab = true, bool background = true, bool save = true, SearchTab *source = nullptr);
@@ -130,7 +136,8 @@ class MainWindow : public QMainWindow
 		void sidebarMenu(SearchTab *tab);
 		QByteArray layoutState();
 		void setTabOrder(const QList<SearchTab*> &tabs);
-		void saveImage(const QSharedPointer<Image> &img);
+		void connectDetails(DetailsPanel *details);
+		void setMenuIcons();
 		QList<SearchTab*> orderedTabs() const;
 		bool eventFilter(QObject *object, QEvent *event) override;
 
@@ -177,6 +184,7 @@ class MainWindow : public QMainWindow
 		RailButton *m_railLiked = nullptr, *m_railLock = nullptr;
 		LikedTab *m_likedTab = nullptr;
 		InlineViewer *m_viewer = nullptr;
+		QPointer<QWidget> m_lastWindow; // of a picture
 		LockScreen *m_lock = nullptr;
 };
 

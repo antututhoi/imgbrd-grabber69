@@ -3,6 +3,7 @@
 
 #include <QColor>
 #include <QPixmap>
+#include <QStringList>
 #include <QWidget>
 
 
@@ -31,15 +32,17 @@ class WallTile : public QWidget
 		void setSelecting(bool selecting);
 		void setInvertToggle(bool invertToggle);
 		void setProgress(qint64 current, qint64 max);
-		void setHasBrowser(bool hasBrowser);
+		void setUnavailable(const QStringList &buttons); // buttons which make no sense for this picture
+		void setSelectable(bool selectable);
+		void setPlain(bool plain); // no buttons at all, the check stays visible
 		static void setTooltipsEnabled(bool enabled);
+		static void setButtons(const QStringList &buttons, bool check); // from the corner to the left, for every picture
 
 	signals:
 		void clicked();
 		void toggled(bool checked, bool range);
-		void downloadRequested();
-		void browserRequested();
-		void likeRequested();
+		void buttonClicked(const QString &button);
+		void middleClicked();
 		void hovered();
 		void left();
 		void pixmapTooSmall(int width);
@@ -54,9 +57,10 @@ class WallTile : public QWidget
 		void paintEvent(QPaintEvent *event) override;
 
 	private:
-		enum Zone { None, Picture, Check, Download, Browser, Like };
-		QRectF zoneRect(Zone zone) const;
-		Zone zoneAt(const QPointF &pos) const;
+		enum Zone { None = -3, Picture = -2, Check = -1 }; // 0 and more: the buttons
+		QRectF zoneRect(int zone) const;
+		int zoneAt(const QPointF &pos) const;
+		QStringList visibleButtons() const;
 		void updateCache();
 		void drawPill(QPainter &painter, const QRectF &rect, const QColor &color) const;
 
@@ -74,13 +78,16 @@ class WallTile : public QWidget
 		bool m_selecting = false;
 		bool m_invertToggle = false;
 		bool m_hover = false;
-		bool m_hasBrowser = true;
+		bool m_plain = false;
+		bool m_selectable = true;
+		QStringList m_unavailable;
 		int m_askedWidth = 0;
 		qint64 m_progress = 0;
 		qint64 m_progressMax = 0;
-		Zone m_zone = None;
-		Zone m_pressed = None;
-		static bool s_tooltips;
+		int m_zone = None;
+		int m_pressed = None;
+		static bool s_tooltips, s_check;
+		static QStringList s_buttons;
 };
 
 #endif // WALL_TILE_H

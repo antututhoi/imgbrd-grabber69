@@ -10,7 +10,9 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QSettings>
+#include <QSet>
 #include <QStackedWidget>
+#include <QStyle>
 #include <QTimer>
 #include <QToolTip>
 #include <QUuid>
@@ -64,13 +66,15 @@ InlineViewer::InlineViewer(Profile *profile, DownloadQueue *downloadQueue, QWidg
 	m_zoom = new QLabel(m_top);
 	m_zoom->setObjectName("panelInfo");
 	top->addWidget(m_zoom);
+	m_select = addButton("select", tr("Select (X)"));
+	m_select->setObjectName("viewerSelect");
 	m_like = addButton("heart", tr("Like (L)"));
 	m_save = addButton("download", tr("Download (S)"));
 	m_notesButton = addButton("note", tr("Translation notes (N)"));
 	m_notesButton->setCheckable(true);
 	m_browser = addButton("browser", tr("Open in browser (B)"));
 	m_slides = addButton("slides", tr("Slideshow (Space)"));
-	m_separate = addButton("window", tr("Open in a separate window"));
+	m_separate = addButton("window", tr("Open in a new window (W)"));
 	m_fullButton = addButton("full", tr("Full screen (F)"));
 	layout->addWidget(m_top);
 
@@ -108,11 +112,8 @@ InlineViewer::InlineViewer(Profile *profile, DownloadQueue *downloadQueue, QWidg
 	connect(m_browser, &QPushButton::clicked, this, [this]() { QDesktopServices::openUrl(m_image->pageUrl()); });
 	connect(m_slides, &QPushButton::clicked, this, &InlineViewer::toggleSlideshow);
 	connect(m_fullButton, &QPushButton::clicked, this, &InlineViewer::toggleFull);
-	connect(m_separate, &QPushButton::clicked, this, [this]() {
-		const auto img = m_image;
-		closeViewer();
-		emit separateWindow(img);
-	});
+	connect(m_separate, &QPushButton::clicked, this, &InlineViewer::openSeparate);
+	connect(m_select, &QPushButton::clicked, this, &InlineViewer::toggleSelected);
 	connect(m_notesButton, &QPushButton::toggled, this, [this](bool checked) {
 		m_profile->getSettings()->setValue("Extras/showNotes", checked);
 		m_view->setNotesVisible(checked);
@@ -189,6 +190,10 @@ QPushButton *InlineViewer::addButton(const QString &icon, const QString &tooltip
 
 QSharedPointer<Image> InlineViewer::image() const
 { return m_image; }
+const QList<QSharedPointer<Image>> &InlineViewer::images() const
+{ return m_images; }
+SearchTab *InlineViewer::tab() const
+{ return m_tab; }
 bool InlineViewer::isFull() const
 { return m_full; }
 
@@ -196,7 +201,13 @@ bool InlineViewer::isFull() const
 void InlineViewer::open(const QList<QSharedPointer<Image>> &images, const QSharedPointer<Image> &image, SearchTab *tab)
 {
 	QSettings *settings = m_profile->getSettings();
-	m_tab = tab;
+	if (m_tab != tab || !m_selectionConnection) {
+		disconnect(m_selectionConnection);
+		m_tab = tab;
+		if (tab != nullptr) {
+			m_selectionConnection = connect(tab, &SearchTab::selectionChanged, this, &InlineViewer::refreshSelection);
+		}
+	}
 	m_images = images;
 	if (!m_images.contains(image)) {
 		m_images = { image };
@@ -210,6 +221,7 @@ void InlineViewer::open(const QList<QSharedPointer<Image>> &images, const QShare
 	m_strip->setImages(m_images);
 	m_strip->setVisible(m_images.count() > 1 && settings->value("Extras/filmStrip", true).toBool());
 	m_index = -1;
+	refreshSelection();
 
 	QWidget::show();
 	raise();
@@ -459,6 +471,13 @@ void InlineViewer::closeViewer()
 	if (m_full) {
 		toggleFull();
 	}
+	stop();
+	hide();
+	emit closed();
+}
+
+void InlineViewer::stop()
+{
 	m_slideshow = false;
 	m_slideTimer->stop();
 	m_barTimer->stop();
@@ -469,8 +488,63 @@ void InlineViewer::closeViewer()
 	if (m_video != nullptr) {
 		m_video->unload();
 	}
-	hide();
-	emit closed();
+}
+
+// The buttons are a bit different when the viewer has its own window
+void InlineViewer::setOwnWindow(QPushButton **details)
+{
+	m_ownWindow = true;
+	m_separate->hide();
+	m_close->hide();
+	m_panel = addButton("panels", tr("Details and tags (I)"));
+	m_panel->setCheckable(true);
+	*details = m_panel;
+	refreshButtons();
+}
+
+void InlineViewer::openSeparate()
+{
+	if (m_ownWindow || m_image.isNull()) {
+		return;
+	}
+	const auto images = m_images;
+	const auto img = m_image;
+	const QPointer<SearchTab> tab = m_tab;
+	closeViewer();
+	emit separateWindow(images, img, tab);
+}
+
+void InlineViewer::toggleSelected()
+{
+	if (m_tab != nullptr && !m_image.isNull()) {
+		m_tab->setSelected(m_image, !m_tab->isSelected(m_image));
+	}
+}
+
+void InlineViewer::refreshSelection()
+{
+	const bool possible = m_tab != nullptr;
+	const int count = possible ? m_tab->selectionCount() : 0;
+	const bool selected = possible && m_tab->isSelected(m_image);
+	m_select->setVisible(possible);
+	m_select->setIcon(icon69(selected ? "selected" : "select", selected ? uiColors().onAccent : QColor()));
+	m_select->setText(count > 0 ? QString::number(count) : QString());
+	m_select->setToolTip((selected ? tr("Unselect (X)") : tr("Select (X)")) + (count > 0 ? "\n" + tr("%n selected", "", count) : QString()));
+	if (m_select->property("active").toBool() != selected) {
+		m_select->setProperty("active", selected);
+	}
+	m_select->style()->unpolish(m_select);
+	m_select->style()->polish(m_select);
+
+	QSet<int> marks;
+	if (count > 0) {
+		for (int i = 0; i < m_images.count(); ++i) {
+			if (m_tab->isSelected(m_images[i])) {
+				marks.insert(i);
+			}
+		}
+	}
+	m_strip->setSelected(marks);
 }
 
 void InlineViewer::toggleFull()
@@ -581,14 +655,18 @@ void InlineViewer::refreshButtons()
 {
 	const UiColors &c = uiColors();
 	m_close->setIcon(icon69("left"));
-	m_previous->setIcon(icon69("left", Qt::white, 24));
-	m_next->setIcon(icon69("right", Qt::white, 24));
+	m_previous->setIcon(icon69("left", Qt::white));
+	m_next->setIcon(icon69("right", Qt::white));
 	m_previous->setIconSize(QSize(24, 24));
 	m_next->setIconSize(QSize(24, 24));
 	for (QPushButton *button : { m_browser, m_slides, m_separate, m_fullButton }) {
 		button->setIcon(icon69(button->property("icon69").toString()));
 	}
-	m_notesButton->setIcon(icon69("note", m_notesButton->isChecked() ? c.onAccent : c.onTonal));
+	m_notesButton->setIcon(icon69("note", m_notesButton->isChecked() ? c.onAccent : QColor()));
+	if (m_panel != nullptr) {
+		m_panel->setIcon(icon69("panels", m_panel->isChecked() ? c.onAccent : QColor()));
+	}
+	refreshSelection();
 	if (m_slideshow) {
 		m_slides->setIcon(icon69("pause"));
 	}
@@ -697,6 +775,13 @@ void InlineViewer::keyPressEvent(QKeyEvent *event)
 		case Qt::Key_L: toggleLike(); break;
 		case Qt::Key_S: save(); break;
 		case Qt::Key_N: m_notesButton->toggle(); break;
+		case Qt::Key_X: toggleSelected(); break;
+		case Qt::Key_W: openSeparate(); break;
+		case Qt::Key_I:
+			if (m_panel != nullptr) {
+				m_panel->toggle();
+			}
+			break;
 		case Qt::Key_B: QDesktopServices::openUrl(m_image->pageUrl()); break;
 		case Qt::Key_Plus:
 		case Qt::Key_Equal: m_view->zoomBy(1.25); break;

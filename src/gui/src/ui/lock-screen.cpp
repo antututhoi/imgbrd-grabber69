@@ -66,7 +66,7 @@ class LockWidget : public QWidget
 			const UiColors &c = uiColors();
 			QPainter painter(this);
 			painter.fillRect(rect(), c.bg);
-			drawIcon69(painter, "lock", QRectF(width() / 2.0 - 32, height() / 2.0 - 150, 64, 64), c.accent, 1.5);
+			drawIcon69(painter, "lock", QRectF(width() / 2.0 - 32, height() / 2.0 - 150, 64, 64), c.accent);
 		}
 };
 

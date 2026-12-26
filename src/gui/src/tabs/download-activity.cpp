@@ -104,7 +104,7 @@ class ActivityDelegate : public QStyledItemDelegate
 				painter->drawEllipse(button);
 				drawIcon69(*painter, state == DownloadActivity::Failed ? "retry" : "folder", button.adjusted(7, 7, -7, -7), c.onTonal);
 			} else if (state == DownloadActivity::Done || state == DownloadActivity::Exists) {
-				drawIcon69(*painter, "check", button.adjusted(6, 6, -6, -6), state == DownloadActivity::Done ? green : c.dim, 2.4);
+				drawIcon69(*painter, "check", button.adjusted(6, 6, -6, -6), state == DownloadActivity::Done ? green : c.dim);
 			} else {
 				drawIcon69(*painter, state == DownloadActivity::Running ? "download" : "clock", button.adjusted(6, 6, -6, -6), state == DownloadActivity::Running ? c.accent : c.dim2);
 			}
@@ -438,12 +438,12 @@ bool DownloadActivity::eventFilter(QObject *object, QEvent *event)
 			const auto image = entry.image;
 			const QString path = entry.path;
 			QMenu menu(this);
-			menu.addAction(icon69("image", uiColors().text), tr("Open the picture"), this, [this, image]() { emit openImage(image); });
+			menu.addAction(menuIcon69("image"), tr("Open the picture"), this, [this, image]() { emit openImage(image); });
 			if (!path.isEmpty()) {
-				menu.addAction(icon69("folder", uiColors().text), tr("Show in its folder"), this, [path]() { showInGraphicalShell(path); });
+				menu.addAction(menuIcon69("folder"), tr("Show in its folder"), this, [path]() { showInGraphicalShell(path); });
 			}
 			if (entry.state == Failed) {
-				menu.addAction(icon69("retry", uiColors().text), tr("Retry"), this, [this, id]() { retry(id); });
+				menu.addAction(menuIcon69("retry"), tr("Retry"), this, [this, id]() { retry(id); });
 			}
 			menu.exec(QCursor::pos());
 			return true;

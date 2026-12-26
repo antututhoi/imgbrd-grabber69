@@ -193,7 +193,7 @@ void TagCloud::paintEvent(QPaintEvent *event)
 
 			QRect text = chip.rect.adjusted(10, 0, -10, 0);
 			if (chip.marked) {
-				drawIcon69(painter, "starFull", QRectF(chip.rect.left() + 8, chip.rect.top() + 6, 12, 12), QColor("#ffc83d"), 1.4);
+				drawIcon69(painter, "starFull", QRectF(chip.rect.left() + 8, chip.rect.top() + 6, 12, 12), QColor("#ffc83d"));
 				text.adjust(14, 0, 0, 0);
 			}
 			if (!chip.count.isEmpty()) {

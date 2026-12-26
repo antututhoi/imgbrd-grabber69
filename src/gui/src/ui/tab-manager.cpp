@@ -185,9 +185,9 @@ void TabManager::fill()
 		item->setTextAlignment(2, Qt::AlignRight | Qt::AlignVCenter);
 		item->setData(0, Qt::UserRole, i);
 		if (tab->isLocked()) {
-			item->setIcon(0, icon69("lock", uiColors().dim, 14));
+			item->setIcon(0, icon69("lock", uiColors().dim));
 		} else if (tab == m_current) {
-			item->setIcon(0, icon69("right", uiColors().accent, 14));
+			item->setIcon(0, icon69("right", uiColors().accent));
 		}
 	}
 	updateButtons();

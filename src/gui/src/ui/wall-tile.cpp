@@ -3,11 +3,18 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QToolTip>
+#include <QHelpEvent>
 #include <QtMath>
+#include "image-actions.h"
 #include "ui/ui-colors.h"
 
 static const qreal TILE_RADIUS = 12;
+static const qreal BUTTON = 32;
+static const qreal BUTTON_STEP = 38;
 bool WallTile::s_tooltips = true;
+bool WallTile::s_check = true;
+QStringList WallTile::s_buttons { "download", "like", "window", "browser" };
 
 
 WallTile::WallTile(QWidget *parent)
@@ -68,10 +75,19 @@ void WallTile::setSelecting(bool selecting)
 }
 void WallTile::setInvertToggle(bool invertToggle)
 { m_invertToggle = invertToggle; }
-void WallTile::setHasBrowser(bool hasBrowser)
-{ m_hasBrowser = hasBrowser; }
+void WallTile::setUnavailable(const QStringList &buttons)
+{ m_unavailable = buttons; update(); }
+void WallTile::setSelectable(bool selectable)
+{ m_selectable = selectable; update(); }
+void WallTile::setPlain(bool plain)
+{ m_plain = plain; update(); }
 void WallTile::setTooltipsEnabled(bool enabled)
 { s_tooltips = enabled; }
+void WallTile::setButtons(const QStringList &buttons, bool check)
+{
+	s_buttons = buttons;
+	s_check = check;
+}
 
 void WallTile::setProgress(qint64 current, qint64 max)
 {
@@ -81,24 +97,40 @@ void WallTile::setProgress(qint64 current, qint64 max)
 }
 
 
-QRectF WallTile::zoneRect(Zone zone) const
+// As many buttons as there is room for, the first ones of the list are the most important
+QStringList WallTile::visibleButtons() const
 {
-	const qreal w = width();
-	const qreal h = height();
-	switch (zone)
-	{
-		case Picture: return rect();
-		case Check: return { w - 34, 8, 26, 26 };
-		case Download: return { w - 40, h - 40, 32, 32 };
-		case Like: return w >= 84 ? QRectF(w - 78, h - 40, 32, 32) : QRectF();
-		case Browser: return m_hasBrowser && w >= 130 ? QRectF(w - 116, h - 40, 32, 32) : QRectF();
-		default: return {};
+	if (m_plain) {
+		return {};
 	}
+	QStringList buttons;
+	const int room = qFloor((width() - 6) / BUTTON_STEP);
+	for (const QString &button : qAsConst(s_buttons)) {
+		if (buttons.count() < room && !m_unavailable.contains(button)) {
+			buttons.append(button);
+		}
+	}
+	return buttons;
 }
 
-WallTile::Zone WallTile::zoneAt(const QPointF &pos) const
+QRectF WallTile::zoneRect(int zone) const
 {
-	for (Zone zone : { Check, Download, Like, Browser }) {
+	if (zone == Picture) {
+		return rect();
+	}
+	if (zone == Check) {
+		return m_selectable && (s_check || m_plain || m_selecting || m_checked) ? QRectF(width() - 34, 8, 26, 26) : QRectF();
+	}
+	if (zone >= 0) {
+		return { width() - 40 - zone * BUTTON_STEP, height() - 40.0, BUTTON, BUTTON };
+	}
+	return {};
+}
+
+int WallTile::zoneAt(const QPointF &pos) const
+{
+	const int buttons = visibleButtons().count();
+	for (int zone = Check; zone < buttons; ++zone) {
 		if (!zoneRect(zone).isEmpty() && zoneRect(zone).adjusted(-3, -3, 3, 3).contains(pos)) {
 			return zone;
 		}
@@ -184,7 +216,14 @@ void WallTile::paintEvent(QPaintEvent *event)
 		painter.setBrush(c.surf);
 		painter.drawRoundedRect(r, TILE_RADIUS, TILE_RADIUS);
 		const qreal s = qMin<qreal>(34, r.width() / 3);
-		drawIcon69(painter, m_error ? "close" : "image", QRectF(r.center() - QPointF(s / 2, s / 2), QSizeF(s, s)), c.dim2, 1.5);
+		drawIcon69(painter, m_error ? "close" : "image", QRectF(r.center() - QPointF(s / 2, s / 2), QSizeF(s, s)), c.dim2);
+	}
+
+	if (m_plain && !m_checked) {
+		// Not selected anymore
+		painter.setPen(Qt::NoPen);
+		painter.setBrush(QColor(0, 0, 0, 165));
+		painter.drawRoundedRect(r, TILE_RADIUS, TILE_RADIUS);
 	}
 
 	QFont font = this->font();
@@ -204,8 +243,9 @@ void WallTile::paintEvent(QPaintEvent *event)
 		painter.fillPath(clip, gradient);
 	}
 
-	const qreal buttons = m_hover ? (zoneRect(Browser).isEmpty() ? (zoneRect(Like).isEmpty() ? 48 : 86) : 124) : 10 + (m_saved ? 28 : 0) + (m_liked ? 28 : 0);
-	const QRectF textRect(10, r.height() - 38, r.width() - 10 - buttons, 28);
+	const QStringList buttons = m_hover ? visibleButtons() : QStringList();
+	const qreal used = !buttons.isEmpty() ? 10 + buttons.count() * BUTTON_STEP : 10 + (m_saved ? 28 : 0) + (m_liked ? 28 : 0);
+	const QRectF textRect(10, r.height() - 38, r.width() - 10 - used, 28);
 	if (showTitle) {
 		painter.setPen(Qt::white);
 		painter.drawText(textRect, Qt::AlignLeft | Qt::AlignVCenter, fm.elidedText(m_title, Qt::ElideRight, qFloor(textRect.width())));
@@ -219,7 +259,7 @@ void WallTile::paintEvent(QPaintEvent *event)
 	if (m_marked) {
 		const QRectF b(x, 8, 20, 20);
 		drawPill(painter, b, QColor("#ffc83d"));
-		drawIcon69(painter, "starFull", b.adjusted(3.5, 3, -3.5, -4), QColor("#3a2a00"), 1.5);
+		drawIcon69(painter, "starFull", b.adjusted(3.5, 3, -3.5, -4), QColor("#3a2a00"));
 		x += 25;
 	}
 	for (const QString &badge : { m_badge, m_counter }) {
@@ -232,7 +272,7 @@ void WallTile::paintEvent(QPaintEvent *event)
 		const QRectF b(x, 8, w, 20);
 		drawPill(painter, b, QColor(0, 0, 0, 175));
 		if (video || counter) {
-			drawIcon69(painter, video ? "play" : "stack", QRectF(b.left() + 5, b.top() + 4, 12, 12), Qt::white, 2.2);
+			drawIcon69(painter, video ? "play" : "stack", QRectF(b.left() + 5, b.top() + 4, 12, 12), Qt::white);
 		}
 		painter.setPen(Qt::white);
 		painter.drawText(b.adjusted(video || counter ? 13 : 0, 0, 0, 0), Qt::AlignCenter, badge);
@@ -249,39 +289,49 @@ void WallTile::paintEvent(QPaintEvent *event)
 		painter.setBrush(Qt::NoBrush);
 		painter.drawRoundedRect(r.adjusted(1.25, 1.25, -1.25, -1.25), TILE_RADIUS - 1, TILE_RADIUS - 1);
 	}
-	if (m_hover || m_checked || m_selecting) {
-		const QRectF check = zoneRect(Check);
+	const QRectF check = zoneRect(Check);
+	if ((m_hover || m_checked || m_selecting || m_plain) && !check.isEmpty()) {
 		if (m_checked) {
 			drawPill(painter, check, c.accent);
-			drawIcon69(painter, "check", check.adjusted(5, 5, -5, -5), c.onAccent, 3);
+			drawIcon69(painter, "check", check.adjusted(5, 5, -5, -5), c.onAccent);
 		} else {
-			painter.setPen(QPen(Qt::white, 2));
+			painter.setPen(QPen(Qt::white, 1.6));
 			painter.setBrush(QColor(0, 0, 0, m_zone == Check ? 190 : 110));
 			painter.drawEllipse(check.adjusted(2, 2, -2, -2));
 		}
 	}
 
 	// Buttons
-	if (m_hover) {
-		const QRectF like = zoneRect(Like);
-		if (!like.isEmpty()) {
-			drawPill(painter, like, m_zone == Like ? QColor(255, 255, 255, 90) : QColor(0, 0, 0, 150));
-			drawIcon69(painter, m_liked ? "heartFull" : "heart", like.adjusted(7, 7, -7, -7), m_liked ? QColor("#ff5b7f") : QColor(Qt::white));
+	for (int i = 0; i < buttons.count(); ++i) {
+		const QString &id = buttons[i];
+		const QRectF button = zoneRect(i);
+		const bool main = id == QLatin1String("download");
+		QString icon = id;
+		for (const auto &known : ImageActions::buttons()) {
+			if (known.id == id) {
+				icon = known.icon;
+			}
 		}
-		const QRectF browser = zoneRect(Browser);
-		if (!browser.isEmpty()) {
-			drawPill(painter, browser, m_zone == Browser ? QColor(255, 255, 255, 90) : QColor(0, 0, 0, 150));
-			drawIcon69(painter, "browser", browser.adjusted(7, 7, -7, -7), Qt::white);
+		QColor back = m_zone == i ? QColor(80, 80, 80, 200) : QColor(0, 0, 0, 160);
+		QColor front = Qt::white;
+		if (main) {
+			icon = m_saved ? "check" : icon;
+			back = m_saved ? QColor("#2f9e5b") : (m_zone == i ? mixColors(c.accent, Qt::white, 0.15) : c.accent);
+			front = m_saved ? QColor(Qt::white) : c.onAccent;
+		} else if (id == QLatin1String("like") && m_liked) {
+			icon = "heartFull";
+			front = QColor("#ff5b7f");
 		}
-		const QRectF download = zoneRect(Download);
-		drawPill(painter, download, m_saved ? QColor("#2f9e5b") : (m_zone == Download ? mixColors(c.accent, Qt::white, 0.15) : c.accent));
-		drawIcon69(painter, m_saved ? "check" : "download", download.adjusted(7, 7, -7, -7), m_saved ? QColor(Qt::white) : c.onAccent, 2.2);
-	} else {
+		drawPill(painter, button, back);
+		drawIcon69(painter, icon, button.adjusted(7, 7, -7, -7), front);
+	}
+	if (buttons.isEmpty() && !m_plain) {
+		// Small signs when there are no buttons
 		qreal right = r.width() - 30;
 		if (m_saved) {
 			const QRectF saved(right, r.height() - 30, 22, 22);
 			drawPill(painter, saved, QColor("#2f9e5b"));
-			drawIcon69(painter, "check", saved.adjusted(5, 5, -5, -5), Qt::white, 3);
+			drawIcon69(painter, "check", saved.adjusted(5, 5, -5, -5), Qt::white);
 			right -= 26;
 		}
 		if (m_liked) {
@@ -302,8 +352,22 @@ void WallTile::paintEvent(QPaintEvent *event)
 
 bool WallTile::event(QEvent *event)
 {
-	if (event->type() == QEvent::ToolTip && !s_tooltips) {
-		return true;
+	if (event->type() == QEvent::ToolTip) {
+		// The name of the button under the mouse, else the details of the picture
+		const auto *help = static_cast<QHelpEvent*>(event);
+		const int zone = zoneAt(help->pos());
+		const QStringList buttons = visibleButtons();
+		if (zone >= 0 && zone < buttons.count()) {
+			for (const auto &known : ImageActions::buttons()) {
+				if (known.id == buttons[zone]) {
+					QToolTip::showText(help->globalPos(), known.id == "download" && m_saved ? tr("Downloaded") : known.text, this, zoneRect(zone).toRect());
+				}
+			}
+			return true;
+		}
+		if (!s_tooltips || m_plain) {
+			return true;
+		}
 	}
 	return QWidget::event(event);
 }
@@ -327,7 +391,7 @@ void WallTile::leaveEvent(QEvent *event)
 
 void WallTile::mouseMoveEvent(QMouseEvent *event)
 {
-	const Zone zone = zoneAt(event->position());
+	const int zone = zoneAt(event->position());
 	if (zone != m_zone) {
 		m_zone = zone;
 		update();
@@ -336,7 +400,7 @@ void WallTile::mouseMoveEvent(QMouseEvent *event)
 
 void WallTile::mousePressEvent(QMouseEvent *event)
 {
-	if (event->button() != Qt::LeftButton) {
+	if (event->button() != Qt::LeftButton && event->button() != Qt::MiddleButton) {
 		event->ignore();
 		return;
 	}
@@ -346,30 +410,32 @@ void WallTile::mousePressEvent(QMouseEvent *event)
 
 void WallTile::mouseReleaseEvent(QMouseEvent *event)
 {
-	if (event->button() != Qt::LeftButton) {
+	if (event->button() != Qt::LeftButton && event->button() != Qt::MiddleButton) {
 		event->ignore();
 		return;
 	}
 
-	const Zone zone = zoneAt(event->position());
-	const Zone pressed = m_pressed;
+	const int zone = zoneAt(event->position());
+	const int pressed = m_pressed;
 	m_pressed = None;
 	if (zone != pressed || zone == None) {
 		return;
 	}
+	if (event->button() == Qt::MiddleButton) {
+		emit middleClicked();
+		return;
+	}
 
 	const bool ctrl = event->modifiers().testFlag(Qt::ControlModifier);
-	if (zone == Check || (zone == Picture && ctrl != m_invertToggle)) {
+	const QStringList buttons = visibleButtons();
+	const bool onButton = zone >= 0 && zone < buttons.count() && !ctrl; // with Ctrl the buttons are only a part of the picture
+	if (m_selectable && (zone == Check || (!onButton && ctrl != m_invertToggle))) {
 		setChecked(!m_checked);
 		emit toggled(m_checked, event->modifiers().testFlag(Qt::ShiftModifier));
-	} else if (zone == Download && !ctrl) {
-		if (!m_saved) {
-			emit downloadRequested();
+	} else if (onButton) {
+		if (buttons[zone] != QLatin1String("download") || !m_saved) {
+			emit buttonClicked(buttons[zone]);
 		}
-	} else if (zone == Like && !ctrl) {
-		emit likeRequested();
-	} else if (zone == Browser && !ctrl) {
-		emit browserRequested();
 	} else {
 		emit clicked();
 	}

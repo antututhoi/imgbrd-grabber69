@@ -31,11 +31,13 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QProcess>
 #include <QSettings>
 #include <QSslSocket>
 #include <QString>
 #include <QStringList>
 #include "analytics.h"
+#include "backup.h"
 #include "cli.h"
 #include "functions.h"
 #include "logger.h"
@@ -127,6 +129,21 @@ int main(int argc, char *argv[])
 
 	// Ensure SSL libraries are loaded
 	QSslSocket::supportsSsl();
+
+	// 69: starts the program again once everything is closed and saved (declared first, so it is destroyed last)
+	struct Restart
+	{
+		~Restart()
+		{
+			if (qApp->property("restart69").toBool()) {
+				QProcess::startDetached(QCoreApplication::applicationFilePath(), {}, QCoreApplication::applicationDirPath());
+			}
+		}
+	} restart;
+	Q_UNUSED(restart)
+
+	// 69: a backup chosen before the restart
+	applyPendingRestore(savePath());
 
 	Profile profile(savePath());
 	profile.purgeTemp(24 * 60 * 60);

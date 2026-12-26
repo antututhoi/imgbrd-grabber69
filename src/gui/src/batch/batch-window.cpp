@@ -12,6 +12,7 @@
 #include <ui_batch-window.h>
 #include "functions.h"
 #include "loader/downloadable.h"
+#include "ui/ui-colors.h"
 
 #define SPEED_SMOOTHING_IMAGE 0.3
 #define SPEED_SMOOTHING_AVERAGE 0.3
@@ -195,7 +196,7 @@ void BatchWindow::addImage(const QUrl &url, int batch, double size)
 		m_urls.insert(url, {m_items});
 	}
 
-	static QIcon pendingIcon(":/images/status/pending.png");
+	static QIcon pendingIcon = menuIcon69("clock");
 	auto *id = new QTableWidgetItem(QString::number(m_items + 1));
 	id->setIcon(pendingIcon);
 
@@ -257,7 +258,7 @@ void BatchWindow::loadingImage(const QUrl &url)
 
 	const int i = indexOf(url);
 	if (i != -1) {
-		static QIcon downloadingIcon(":/images/status/downloading.png");
+		static QIcon downloadingIcon = icon69("download", QColor("#4a9eff"));
 		ui->tableWidget->item(i, 0)->setIcon(downloadingIcon);
 		scrollTo(i);
 	}
@@ -321,10 +322,10 @@ void BatchWindow::sizeImage(const QUrl &url, double size)
 }
 void BatchWindow::loadedImage(const QUrl &url, Downloadable::SaveResult result)
 {
-	static QIcon ignoredIcon(":/images/status/ignored.png");
-	static QIcon errorIcon(":/images/status/error.png");
-	static QIcon okIcon(":/images/status/ok.png");
-	static QIcon unknownIcon(":/images/status/unknown.png");
+	static QIcon ignoredIcon = menuIcon69("ban");
+	static QIcon errorIcon = icon69("close", QColor("#ff5b5b"));
+	static QIcon okIcon = icon69("check", QColor("#3fbf73"));
+	static QIcon unknownIcon = icon69("warning", QColor("#ffc83d"));
 
 	// Update speed
 	m_speeds.remove(url);

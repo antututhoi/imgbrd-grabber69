@@ -11,12 +11,14 @@
 #include "tag-context-menu.h"
 #include "tags/tag.h"
 #include "ui/QAffiche.h"
+#include "ui/ui-colors.h"
 
 
 FavoritesDock::FavoritesDock(Profile *profile, QWidget *parent)
 	: Dock(parent), ui(new Ui::FavoritesDock), m_profile(profile), m_favorites(profile->getFavorites())
 {
 	ui->setupUi(this);
+	ui->buttonSortDirection->setIcon(menuIcon69("down"));
 
 	connect(profile, &Profile::favoritesChanged, this, &FavoritesDock::refresh);
 
@@ -72,8 +74,8 @@ void FavoritesDock::changeSortDirection()
 {
 	m_descending = !m_descending;
 
-	static const QIcon asc(":/images/icons/arrow-down.png");
-	static const QIcon desc(":/images/icons/arrow-up.png");
+	static const QIcon asc = menuIcon69("down");
+	static const QIcon desc = menuIcon69("up");
 	ui->buttonSortDirection->setIcon(m_descending ? desc : asc);
 
 	refresh();

@@ -6,6 +6,7 @@
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QScrollArea>
@@ -13,8 +14,10 @@
 #include <QSpinBox>
 #include <QVBoxLayout>
 #include "extras69.h"
+#include "image-actions.h"
 #include "models/profile.h"
 #include "ui/lock-screen.h"
+#include "ui/ui-colors.h"
 
 
 ExtrasPage::ExtrasPage(Profile *profile, QWidget *parent)
@@ -38,8 +41,12 @@ ExtrasPage::ExtrasPage(Profile *profile, QWidget *parent)
 	addSwitch(look, "Interface/wallSharp", true, tr("Sharp pictures on the wall"), tr("Loads a bigger picture when the small one would be blurry. Uses more internet."));
 	addSwitch(look, "Extras/playOnHover", true, tr("Play GIFs and videos under the mouse"));
 
+	QWidget *tiles = addGroup(tr("Buttons on the pictures"));
+	addTileButtons(tiles);
+
 	QWidget *viewer = addGroup(tr("Viewer"));
-	addSwitch(viewer, "Extras/inlineViewer", true, tr("Open pictures inside the window"), tr("Off: the original separate window."));
+	addSwitch(viewer, "Extras/inlineViewer", true, tr("Open pictures inside the window"), tr("Off: a click opens a new window."));
+	addSwitch(viewer, "Extras/originalWindow", false, tr("New windows: use the original Grabber window"), tr("Off: the new viewer, with the details and tags on the right."));
 	addSwitch(viewer, "Extras/filmStrip", true, tr("Row of small pictures at the bottom"));
 	addSwitch(viewer, "Extras/showNotes", true, tr("Show translation notes"));
 
@@ -124,6 +131,63 @@ ExtrasPage::ExtrasPage(Profile *profile, QWidget *parent)
 	static_cast<QVBoxLayout*>(content->layout())->addStretch(1);
 }
 
+// Which round buttons are on the pictures, and in which order
+void ExtrasPage::addTileButtons(QWidget *group)
+{
+	auto *layout = static_cast<QVBoxLayout*>(group->layout());
+	auto *info = new QLabel(tr("Shown when the mouse is over a picture. The first one is in the corner. Small pictures only show the first ones."), group);
+	info->setObjectName("panelInfo");
+	info->setWordWrap(true);
+	layout->addWidget(info);
+
+	auto *row = new QHBoxLayout();
+	m_tileButtons = new QListWidget(group);
+	m_tileButtons->setDragDropMode(QAbstractItemView::InternalMove);
+	m_tileButtons->setDefaultDropAction(Qt::MoveAction);
+	m_tileButtons->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	m_tileButtons->setIconSize(QSize(18, 18));
+
+	// The chosen ones first, in their order
+	const QStringList shown = ImageActions::shownButtons(m_profile->getSettings());
+	QStringList ids = shown;
+	for (const auto &button : ImageActions::buttons()) {
+		if (!ids.contains(button.id)) {
+			ids.append(button.id);
+		}
+	}
+	for (const QString &id : qAsConst(ids)) {
+		for (const auto &button : ImageActions::buttons()) {
+			if (button.id == id) {
+				auto *item = new QListWidgetItem(menuIcon69(button.icon), button.text, m_tileButtons);
+				item->setData(Qt::UserRole, id);
+				item->setFlags((item->flags() | Qt::ItemIsUserCheckable) & ~Qt::ItemIsDropEnabled);
+				item->setCheckState(shown.contains(id) ? Qt::Checked : Qt::Unchecked);
+			}
+		}
+	}
+	m_tileButtons->setFixedHeight(m_tileButtons->count() * 30 + 12);
+	row->addWidget(m_tileButtons, 1);
+
+	auto *arrows = new QVBoxLayout();
+	for (int step : { -1, 1 }) {
+		auto *arrow = new QPushButton(icon69(step < 0 ? "up" : "down"), QString(), group);
+		arrow->setToolTip(step < 0 ? tr("Move up") : tr("Move down"));
+		connect(arrow, &QPushButton::clicked, this, [this, step]() {
+			const int from = m_tileButtons->currentRow();
+			const int to = from + step;
+			if (from >= 0 && to >= 0 && to < m_tileButtons->count()) {
+				m_tileButtons->insertItem(to, m_tileButtons->takeItem(from));
+				m_tileButtons->setCurrentRow(to);
+			}
+		});
+		arrows->addWidget(arrow);
+	}
+	arrows->addStretch(1);
+	row->addLayout(arrows);
+	layout->addLayout(row);
+	addSwitch(group, "Interface/tileCheck", true, tr("Round mark to select pictures"), tr("Off: select with Ctrl + click or the right click menu."));
+}
+
 QWidget *ExtrasPage::addGroup(const QString &title)
 {
 	auto *content = findChild<QWidget*>("extrasContent");
@@ -157,6 +221,13 @@ void ExtrasPage::save()
 	for (const auto &pair : qAsConst(m_switches)) {
 		settings->setValue(pair.first, pair.second->isChecked());
 	}
+	QStringList tiles;
+	for (int i = 0; i < m_tileButtons->count(); ++i) {
+		if (m_tileButtons->item(i)->checkState() == Qt::Checked) {
+			tiles.append(m_tileButtons->item(i)->data(Qt::UserRole).toString());
+		}
+	}
+	settings->setValue("Interface/tileButtons", tiles.join(' '));
 	settings->setValue("Extras/lockMinutes", m_lockMinutes->value());
 	const QStringList marked = m_marked->text().split(' ', Qt::SkipEmptyParts);
 	if (marked != Extras69::get(m_profile)->markedTags()) {

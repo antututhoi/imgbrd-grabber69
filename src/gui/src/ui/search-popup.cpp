@@ -371,20 +371,19 @@ void SearchPopup::move(int step)
 void SearchPopup::moreMenu(QListWidgetItem *item)
 {
 	Extras69 *extras = Extras69::get(m_profile);
-	const QColor color = uiColors().text;
 	const QString text = item->text();
 	const bool star = item->data(StarRole).toBool();
 	QMenu menu(this);
 	if (item->data(KindRole).toInt() == History) {
-		menu.addAction(icon69("star", color), star ? tr("Remove the star") : tr("Keep with a star"), this, [=]() { extras->setStar(text, !star); });
-		menu.addAction(icon69("trash", color), tr("Remove from history"), this, [=]() { extras->removeSearch(text); });
+		menu.addAction(menuIcon69("star"), star ? tr("Remove the star") : tr("Keep with a star"), this, [=]() { extras->setStar(text, !star); });
+		menu.addAction(menuIcon69("trash"), tr("Remove from history"), this, [=]() { extras->removeSearch(text); });
 		menu.addSeparator();
 		menu.addAction(tr("Clear the history (keeps the stars)"), this, [=]() { extras->clearSearches(); });
 	} else {
 		const bool pinned = extras->pinnedTags().contains(text);
 		const bool marked = extras->markedTags().contains(text);
-		menu.addAction(icon69("pin", color), pinned ? tr("Unpin this tag") : tr("Pin this tag"), this, [=]() { extras->setPinned(text, !pinned); });
-		menu.addAction(icon69("star", color), marked ? tr("Don't mark this tag anymore") : tr("Mark pictures with this tag"), this, [=]() { extras->setMarked(text, !marked); });
+		menu.addAction(menuIcon69("pin"), pinned ? tr("Unpin this tag") : tr("Pin this tag"), this, [=]() { extras->setPinned(text, !pinned); });
+		menu.addAction(menuIcon69("star"), marked ? tr("Don't mark this tag anymore") : tr("Mark pictures with this tag"), this, [=]() { extras->setMarked(text, !marked); });
 	}
 	menu.exec(QCursor::pos());
 	m_edit->setFocus();

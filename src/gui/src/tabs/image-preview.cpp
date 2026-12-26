@@ -1,14 +1,11 @@
 #include "tabs/image-preview.h"
+#include <QApplication>
+#include <QClipboard>
 #include <QDesktopServices>
-#include <QDir>
-#include <QEventLoop>
-#include <QFile>
-#include <QFileDialog>
 #include <QLabel>
 #include <QMenu>
 #include <QMovie>
 #include <QPainter>
-#include <QRandomGenerator>
 #include <QSettings>
 #include <QtMath>
 #include <QTimer>
@@ -20,40 +17,20 @@
 #include "extras69.h"
 #include "functions.h"
 #include "helpers.h"
+#include "image-actions.h"
 #include "image-context-menu.h"
 #include "logger.h"
 #include "models/image.h"
 #include "models/profile.h"
 #include "models/site.h"
 #include "network/network-reply.h"
+#include "tabs/search-tab.h"
 #include "ui/QAffiche.h"
 #include "ui/QBouton.h"
 #include "ui/ui-colors.h"
 #include "ui/hover-player.h"
 #include "ui/wall-tile.h"
 
-
-QStringList getImageAlreadyExists(const QSharedPointer<Image> &img, Profile *profile)
-{
-	QSettings *settings = profile->getSettings();
-	const QString path = settings->value("Save/path").toString().replace("\\", "/");
-	const QString fn = settings->value("Save/filename").toString();
-
-	if (Filename(fn).needExactTags(img->parentSite(), settings) == 0) {
-		QStringList ret;
-		QStringList files = img->paths(fn, path, 0);
-		for (const QString &file : files) {
-			if (QFile(file).exists()) {
-				ret.append(file);
-			}
-		}
-		if (!ret.isEmpty()) {
-			return ret;
-		}
-	}
-
-	return profile->md5Exists(img->md5());
-}
 
 QMovie *ImagePreview::m_loadingMovie = nullptr;
 
@@ -88,7 +65,14 @@ ImagePreview::ImagePreview(QSharedPointer<Image> image, QWidget *container, Prof
 		m_tile->setTitle(m_name);
 		m_tile->setCounter(m_counter);
 		m_tile->setMark(image->color());
-		m_tile->setHasBrowser(!image->pageUrl().isEmpty());
+		QStringList unavailable;
+		if (image->pageUrl().isEmpty()) {
+			unavailable.append({ "browser", "link" });
+		}
+		if (image->isGallery()) {
+			unavailable.append({ "like", "window", "queue", "saveAs" });
+		}
+		m_tile->setUnavailable(unavailable);
 		if (image->isVideo()) {
 			m_tile->setBadge("VIDEO");
 		} else if (!image->isGallery()) {
@@ -103,7 +87,6 @@ ImagePreview::ImagePreview(QSharedPointer<Image> image, QWidget *container, Prof
 		Extras69 *extras = Extras69::get(profile);
 		connect(extras, &Extras69::tagsChanged, this, &ImagePreview::refreshExtras);
 		connect(extras, &Extras69::likedChanged, this, &ImagePreview::refreshExtras);
-		connect(m_tile, &WallTile::likeRequested, this, &ImagePreview::toggleLike);
 		if (profile->getSettings()->value("Extras/playOnHover", true).toBool() && HoverPlayer::canPlay(image)) {
 			connect(m_tile, &WallTile::hovered, this, [this]() { HoverPlayer::instance()->hover(m_tile, m_image); });
 			connect(m_tile, &WallTile::left, this, [this]() { HoverPlayer::instance()->leave(m_tile); });
@@ -112,9 +95,15 @@ ImagePreview::ImagePreview(QSharedPointer<Image> image, QWidget *container, Prof
 		connect(m_tile, &WallTile::clicked, this, &ImagePreview::clicked);
 		connect(m_tile, &WallTile::toggled, this, &ImagePreview::toggled);
 		connect(m_tile, &WallTile::hovered, this, &ImagePreview::hovered);
-		connect(m_tile, &WallTile::downloadRequested, this, &ImagePreview::saveImage);
+		connect(m_tile, &WallTile::buttonClicked, this, &ImagePreview::tileButton);
+		connect(m_tile, &WallTile::middleClicked, this, [this]() {
+			if (m_image->isGallery()) {
+				emit clicked();
+			} else {
+				emit windowRequested();
+			}
+		});
 		connect(m_tile, &WallTile::pixmapTooSmall, this, &ImagePreview::loadSharper);
-		connect(m_tile, &WallTile::browserRequested, this, [this]() { QDesktopServices::openUrl(m_image->pageUrl()); });
 	}
 
 	container->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -394,48 +383,59 @@ void ImagePreview::toggledWithId(int id, bool toggle, bool range)
 }
 
 
+// One of the round buttons of the picture
+void ImagePreview::tileButton(const QString &button)
+{
+	if (button == QLatin1String("download")) {
+		saveImage();
+	} else if (button == QLatin1String("like")) {
+		toggleLike();
+	} else if (button == QLatin1String("window")) {
+		emit windowRequested();
+	} else if (button == QLatin1String("browser")) {
+		QDesktopServices::openUrl(m_image->pageUrl());
+	} else if (button == QLatin1String("queue")) {
+		emit queueRequested();
+	} else if (button == QLatin1String("saveAs")) {
+		const QPointer<ImagePreview> self = this;
+		ImageActions::saveAs(m_profile, m_downloadQueue, m_image, m_container, [self](ImageDownloader *downloader) {
+			if (self != nullptr) {
+				self->watchDownload(downloader);
+			}
+		});
+	} else if (button == QLatin1String("link")) {
+		QApplication::clipboard()->setText(m_image->pageUrl().toString());
+	} else if (button == QLatin1String("tags")) {
+		QApplication::clipboard()->setText(m_image->tagsString().join(' '));
+	}
+}
+
 void ImagePreview::customContextMenuRequested()
 {
-	QMenu *menu = new ImageContextMenu(m_profile->getSettings(), m_image, m_mainWindow, m_container);
-	QAction *first = menu->actions().first();
-
-	// Save image
-	QAction *actionSave;
-	if (!getImageAlreadyExists(m_image, m_profile).isEmpty()) {
-		actionSave = new QAction(QIcon(":/images/status/error.png"), tr("Delete"), menu);
-	} else {
-		actionSave = new QAction(QIcon(":/images/icons/save.png"), tr("Save"), menu);
-	}
-	connect(actionSave, &QAction::triggered, this, &ImagePreview::contextSaveImage);
-	menu->insertAction(first, actionSave);
-
-	// Save image as...
-	QAction *actionSaveAs = new QAction(QIcon(":/images/icons/save-as.png"), tr("Save as..."), menu);
-	connect(actionSaveAs, &QAction::triggered, this, &ImagePreview::contextSaveImageAs);
-	menu->insertAction(first, actionSaveAs);
-
-	// 69: like
-	if (m_tile != nullptr && !m_image->isGallery()) {
-		const bool liked = Extras69::get(m_profile)->isLiked(m_image);
-		auto *actionLike = new QAction(icon69(liked ? "heartFull" : "heart", liked ? QColor("#ff5b7f") : uiColors().text), liked ? tr("Remove from liked pictures") : tr("Like"), menu);
-		connect(actionLike, &QAction::triggered, this, &ImagePreview::toggleLike);
-		menu->insertAction(first, actionLike);
-	}
+	const QPointer<ImagePreview> self = this;
+	auto *tab = qobject_cast<SearchTab*>(QObject::parent());
+	auto *menu = new ImageContextMenu(m_profile, m_downloadQueue, m_image, m_mainWindow, tab, m_container);
+	menu->setAttribute(Qt::WA_DeleteOnClose);
+	menu->setWatcher([self](ImageDownloader *downloader) {
+		if (self != nullptr) {
+			self->watchDownload(downloader);
+		}
+	});
+	connect(menu, &ImageContextMenu::filesChanged, this, &ImagePreview::refreshSaved);
+	connect(menu, &ImageContextMenu::openWindow, this, &ImagePreview::windowRequested);
 
 	// Custom elements
 	if (m_customContextMenu != nullptr) {
 		m_customContextMenu(menu, m_image);
 	}
 
-	menu->insertSeparator(first);
-
-	menu->exec(QCursor::pos());
+	menu->popup(QCursor::pos());
 }
 
 void ImagePreview::refreshSaved()
 {
 	if (m_tile != nullptr && !m_image->isGallery()) {
-		m_tile->setSaved(!getImageAlreadyExists(m_image, m_profile).isEmpty());
+		m_tile->setSaved(!ImageActions::existingFiles(m_image, m_profile).isEmpty());
 	}
 }
 
@@ -465,7 +465,7 @@ bool ImagePreview::applyHide()
 			|| (on("liked") && extras->isLiked(m_image))
 			|| (on("unmarked") && !extras->markedTags().isEmpty() && extras->markedIn(m_image->tags()).isEmpty())
 			|| (on("blacklisted") && !m_profile->getBlacklist().match(m_image->tokens(m_profile)).isEmpty())
-			|| (on("downloaded") && !getImageAlreadyExists(m_image, m_profile).isEmpty());
+			|| (on("downloaded") && !ImageActions::existingFiles(m_image, m_profile).isEmpty());
 	}
 	if (m_container->property("wallHidden").toBool() != hide) {
 		m_container->setProperty("wallHidden", hide);
@@ -490,92 +490,29 @@ void ImagePreview::toggleLike()
 
 void ImagePreview::saveImage()
 {
-	if (getImageAlreadyExists(m_image, m_profile).isEmpty()) {
-		contextSaveImage();
+	if (ImageActions::existingFiles(m_image, m_profile).isEmpty()) {
+		ImageActions::save(m_profile, m_downloadQueue, m_image, [this](ImageDownloader *downloader) { watchDownload(downloader); });
 	} else {
 		refreshSaved();
 	}
 }
 
-void ImagePreview::contextSaveImage()
+void ImagePreview::watchDownload(ImageDownloader *downloader)
 {
-	QStringList already = getImageAlreadyExists(m_image, m_profile);
-	if (!already.isEmpty()) {
-		m_image->remove(already);
+	connect(downloader, &ImageDownloader::downloadProgress, this, [this](const QSharedPointer<Image> &img, qint64 v1, qint64 v2) {
+		Q_UNUSED(img)
+		setDownloadProgress(v1, v2);
+	});
+	connect(downloader, &ImageDownloader::saved, this, [this]() {
+		setDownloadProgress(0, 0);
 		refreshSaved();
-	} else {
-		QSettings *settings = m_profile->getSettings();
-		const QString fn = settings->value("Save/filename").toString();
-		const QString path = settings->value("Save/path").toString();
-
-		auto *downloader = new ImageDownloader(m_profile, m_image, fn, path, 1, true, true, m_downloadQueue);
-		connect(downloader, &ImageDownloader::downloadProgress, this, &ImagePreview::contextSaveImageProgress);
-		connect(downloader, &ImageDownloader::saved, this, [this]() {
-			setDownloadProgress(0, 0);
-			refreshSaved();
-			if (m_tile != nullptr && m_tile->isSaved()) {
-				if (m_profile->getSettings()->value("Extras/likeOnDownload", false).toBool()) {
-					Extras69::get(m_profile)->setLiked(m_image, true);
-				}
-				emit downloaded();
+		if (m_tile != nullptr && m_tile->isSaved()) {
+			if (m_profile->getSettings()->value("Extras/likeOnDownload", false).toBool()) {
+				Extras69::get(m_profile)->setLiked(m_image, true);
 			}
-		});
-		m_downloadQueue->add(DownloadQueue::Manual, downloader);
-	}
-}
-
-void ImagePreview::contextSaveImageAs()
-{
-	QSettings *settings = m_profile->getSettings();
-
-	Filename format(settings->value("Save/filename").toString());
-	QString tmpPath;
-
-	// If we need detailed tags for the filename, we first load them
-	const int needTags = format.needExactTags(m_image->parentSite(), settings);
-	if (needTags == 2 || (needTags == 1 && m_image->hasUnknownTag())) {
-		QEventLoop loop;
-		m_image->loadDetails();
-		connect(m_image.data(), &Image::finishedLoadingTags, &loop, &QEventLoop::quit);
-		loop.exec();
-	}
-
-	// If the MD5 is required for the filename, we first download the image
-	if (format.needTemporaryFile(m_image->tokens(m_profile))) {
-		tmpPath = QDir::temp().absoluteFilePath("grabber-saveAs-" + QString::number(QRandomGenerator::global()->generate(), 16));
-
-		QEventLoop loop;
-		ImageDownloader downloader(m_profile, m_image, { tmpPath }, 1, true, true, this);
-		connect(&downloader, &ImageDownloader::saved, &loop, &QEventLoop::quit);
-		downloader.save();
-		loop.exec();
-	}
-
-	const QStringList filenames = format.path(*m_image, m_profile);
-	const QString filename = filenames.first().section(QDir::separator(), -1);
-	const QString lastDir = settings->value("Viewer/lastDir").toString();
-
-	QString path = QFileDialog::getSaveFileName(m_container, tr("Save image"), QDir::toNativeSeparators(lastDir + "/" + filename), "Images (*.png *.gif *.jpg *.jpeg)");
-	if (!path.isEmpty()) {
-		path = QDir::toNativeSeparators(path);
-		settings->setValue("Viewer/lastDir", path.section(QDir::separator(), 0, -2));
-
-		if (!tmpPath.isEmpty()) {
-			QFile::rename(tmpPath, path);
-		} else {
-			auto *downloader = new ImageDownloader(m_profile, m_image, { path }, 1, true, true, this, true, false, Image::Size::Unknown, true, true);
-			connect(downloader, &ImageDownloader::downloadProgress, this, &ImagePreview::contextSaveImageProgress);
-			m_downloadQueue->add(DownloadQueue::Manual, downloader);
+			emit downloaded();
 		}
-	} else if (!tmpPath.isEmpty()) {
-		QFile::remove(tmpPath);
-	}
-}
-
-void ImagePreview::contextSaveImageProgress(const QSharedPointer<Image> &img, qint64 v1, qint64 v2)
-{
-	Q_UNUSED(img)
-	setDownloadProgress(v1, v2);
+	});
 }
 
 void ImagePreview::setCustomContextMenu(std::function<void (QMenu *, const QSharedPointer<Image> &)> customContextMenu)

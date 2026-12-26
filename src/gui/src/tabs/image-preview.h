@@ -12,6 +12,7 @@
 
 class DownloadQueue;
 class Image;
+class ImageDownloader;
 class MainWindow;
 class NetworkReply;
 class Profile;
@@ -39,6 +40,7 @@ class ImagePreview : public QObject
 		void refreshSaved();
 		void refreshExtras();
 		void toggleLike();
+		void watchDownload(ImageDownloader *downloader); // shows its progress on the picture
 		bool applyHide(); // returns true if the picture is hidden by the switches
 
 	protected:
@@ -54,9 +56,6 @@ class ImagePreview : public QObject
 		void loadSharper(int width);
 		void finishedLoadingPreview();
 		void customContextMenuRequested();
-		void contextSaveImage();
-		void contextSaveImageAs();
-		void contextSaveImageProgress(const QSharedPointer<Image> &img, qint64 v1, qint64 v2);
 		void toggledWithId(int id, bool toggle, bool range);
 
 	signals:
@@ -64,10 +63,14 @@ class ImagePreview : public QObject
 		void clicked();
 		void toggled(bool toggle, bool range);
 		void hovered();
+		void windowRequested(); // open in a new window
+		void queueRequested(); // add to the Downloads page
 		void pixmapChanged();
 		void downloaded();
 
 	private:
+		void tileButton(const QString &button);
+
 		QSharedPointer<Image> m_image;
 		QWidget *m_container;
 		Profile *m_profile;

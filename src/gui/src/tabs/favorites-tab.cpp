@@ -10,6 +10,7 @@
 #include "favorite-window.h"
 #include "functions.h"
 #include "helpers.h"
+#include "image-context-menu.h"
 #include "logger.h"
 #include "main-window.h"
 #include "models/favorite.h"
@@ -20,6 +21,8 @@
 #include "ui/QAffiche.h"
 #include "ui/QBouton.h"
 #include "ui/text-edit.h"
+#include "ui/menu-row.h"
+#include "ui/ui-colors.h"
 
 #define FAVORITES_THUMB_SIZE 150
 
@@ -435,17 +438,17 @@ void FavoritesTab::thumbnailContextMenu(QMenu *menu, const QSharedPointer<Image>
 		return;
 	}
 
-	QAction *first = menu->actions().first();
+	QAction *first = MenuRow::placeForMore(menu);
 
 	// Mark as "last viewed"
-	auto *actionMarkAsLastViewed = new QAction(QIcon(":/images/icons/eye.png"), tr("Mark as last viewed"), menu);
+	auto *actionMarkAsLastViewed = new QAction(menuIcon69("eye"), tr("Mark as last viewed"), menu);
 	connect(actionMarkAsLastViewed, &QAction::triggered, [this, img]() {
 		this->setFavoriteViewed(m_currentTags, img);
 	});
 	menu->insertAction(first, actionMarkAsLastViewed);
 
 	// Choose selected image as favorite thumbnail
-	auto *actionUseAsThumbnail = new QAction(QIcon(":/images/icons/save.png"), tr("Choose as image"), menu);
+	auto *actionUseAsThumbnail = new QAction(menuIcon69("image"), tr("Choose as image"), menu);
 	connect(actionUseAsThumbnail, &QAction::triggered, [this, img]() {
 		const int index = m_favorites.indexOf(Favorite(m_currentTags));
 		if (index >= 0) {

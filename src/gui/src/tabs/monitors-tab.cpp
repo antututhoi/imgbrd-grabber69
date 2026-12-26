@@ -16,6 +16,7 @@
 #include "monitor-window.h"
 #include "monitoring/monitor.h"
 #include "monitoring/monitor-manager.h"
+#include "ui/ui-colors.h"
 
 
 MonitorsTab::MonitorsTab(Profile *profile, MonitorManager *monitorManager, MonitoringCenter *monitoringCenter, MainWindow *parent)
@@ -80,11 +81,11 @@ void MonitorsTab::monitorsTableContextMenu(const QPoint &pos)
 	const Monitor &monitor = m_monitorManager->monitors()[row];
 
 	auto *menu = new QMenu(this);
-	menu->addAction(QIcon(":/images/icons/edit.png"), tr("Edit"), [this, monitor]() { (new MonitorWindow(m_profile, monitor, this))->show(); });
-	menu->addAction(QIcon(":/images/icons/copy.png"), tr("Copy to downloads"), [this]() { convertSelected(); });
-	menu->addAction(QIcon(":/images/icons/start.png"), tr("Start now"), [this]() { startSelected(); });
+	menu->addAction(menuIcon69("edit"), tr("Edit"), [this, monitor]() { (new MonitorWindow(m_profile, monitor, this))->show(); });
+	menu->addAction(menuIcon69("copy"), tr("Copy to downloads"), [this]() { convertSelected(); });
+	menu->addAction(menuIcon69("play"), tr("Start now"), [this]() { startSelected(); });
 	menu->addSeparator();
-	menu->addAction(QIcon(":/images/icons/remove.png"), tr("Remove"), [this]() { removeSelected(); });
+	menu->addAction(menuIcon69("minus"), tr("Remove"), [this]() { removeSelected(); });
 	menu->exec(QCursor::pos());
 }
 

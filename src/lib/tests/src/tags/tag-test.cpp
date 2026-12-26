@@ -39,6 +39,12 @@ TEST_CASE("Tag")
 
 		REQUIRE(tag.text() == QString("tag_text"));
 	}
+	SECTION("TextWithSpacesAround")
+	{
+		Tag tag("\n                    blue sky\n                ", "general", 123, QStringList());
+
+		REQUIRE(tag.text() == QString("blue_sky"));
+	}
 	SECTION("SetText")
 	{
 		Tag tag("tag_not_text", "artist", 123, QStringList() << "related1" << "related2" << "related3");

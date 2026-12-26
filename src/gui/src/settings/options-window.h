@@ -141,6 +141,7 @@ class OptionsWindow : public QDialog
 	signals:
 		void languageChanged(const QString &lang, bool useSystemLocale);
 		void settingsChanged();
+		void restartNeeded(); // 69: a backup is waiting
 
 	private:
 		class ExtrasPage *m_extrasPage = nullptr; // 69
