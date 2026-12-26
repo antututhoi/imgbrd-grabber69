@@ -11,6 +11,7 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QSettings>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <functional>
@@ -104,18 +105,24 @@ DetailsPanel::DetailsPanel(Profile *profile, QWidget *parent)
 		auto *button = new QPushButton(text, this);
 		button->setObjectName("segment");
 		button->setCheckable(true);
-		button->setFocusPolicy(Qt::NoFocus);
+		button->setFocusPolicy(Qt::TabFocus);
 		group->addButton(button);
 		modes->addWidget(button, 1);
 		return button;
 	};
-	m_buttonPicture = addMode(tr("Picture"));
 	m_buttonPage = addMode(tr("Page tags"));
+	m_buttonPicture = addMode(tr("Picture"));
 	m_buttonComments = addMode(tr("Comments"));
 	m_buttonComments->hide();
-	m_buttonPicture->setChecked(true);
-	connect(m_buttonPicture, &QPushButton::clicked, this, [this]() { setMode(Picture); });
-	connect(m_buttonPage, &QPushButton::clicked, this, [this]() { setMode(PageTags); });
+	// The page tags first, or what was chosen the last time
+	m_mode = profile->getSettings()->value("Interface/detailsPicture", false).toBool() ? Picture : PageTags;
+	auto choose = [this](Mode mode) {
+		m_profile->getSettings()->setValue("Interface/detailsPicture", mode == Picture);
+		m_backToPage = false;
+		setMode(mode);
+	};
+	connect(m_buttonPicture, &QPushButton::clicked, this, [choose]() { choose(Picture); });
+	connect(m_buttonPage, &QPushButton::clicked, this, [choose]() { choose(PageTags); });
 	connect(m_buttonComments, &QPushButton::clicked, this, [this]() { setMode(Comments); });
 	layout->addLayout(modes);
 
@@ -154,7 +161,7 @@ DetailsPanel::DetailsPanel(Profile *profile, QWidget *parent)
 	m_browser = new QPushButton(m_actions);
 	m_browser->setToolTip(tr("Open in browser"));
 	for (QPushButton *button : { m_download, m_like, m_openImage, m_browser }) {
-		button->setFocusPolicy(Qt::NoFocus);
+		button->setFocusPolicy(Qt::TabFocus);
 		actions->addWidget(button, button == m_download ? 1 : 0);
 	}
 	column->addWidget(m_actions);
@@ -240,10 +247,12 @@ void DetailsPanel::changeEvent(QEvent *event)
 void DetailsPanel::setMode(Mode mode)
 {
 	m_mode = mode;
-	(mode == Picture ? m_buttonPicture : (mode == PageTags ? m_buttonPage : m_buttonComments))->setChecked(true);
 	m_scroll->verticalScrollBar()->setValue(0);
 	refresh();
 }
+
+DetailsPanel::Mode DetailsPanel::mode() const
+{ return m_mode == PageTags && m_tab == nullptr ? Picture : m_mode; }
 
 void DetailsPanel::setPage(QWidget *page)
 {
@@ -265,6 +274,7 @@ void DetailsPanel::lockImage(const QSharedPointer<Image> &img, const QPixmap &pi
 	m_image = img;
 	m_pixmap = pixmap;
 	if (m_mode == PageTags) {
+		m_backToPage = true; // when the viewer is closed
 		setMode(Picture);
 	} else {
 		refresh();
@@ -276,7 +286,12 @@ void DetailsPanel::lockImage(const QSharedPointer<Image> &img, const QPixmap &pi
 void DetailsPanel::unlockImage()
 {
 	m_locked = false;
-	refresh();
+	if (m_backToPage) {
+		m_backToPage = false;
+		setMode(PageTags);
+	} else {
+		refresh();
+	}
 }
 
 // Comments are only asked when they are looked at
@@ -373,7 +388,7 @@ void DetailsPanel::showHovered()
 	const bool same = m_image == m_nextImage;
 	m_image = m_nextImage;
 	m_pixmap = m_tab != nullptr ? m_tab->pictureOf(m_image) : m_nextPixmap;
-	if (m_mode != PageTags) {
+	if (mode() != PageTags) {
 		refresh();
 		if (!same) {
 			m_scroll->verticalScrollBar()->setValue(0);
@@ -401,7 +416,8 @@ void DetailsPanel::refresh()
 	const bool canComment = !m_image.isNull() && m_image->id() != 0 && !m_image->isGallery() && SiteExtras::hasComments(m_image->parentSite());
 	m_buttonComments->setVisible(canComment);
 	const bool comments = m_mode == Comments && canComment;
-	const bool picture = m_mode != PageTags && !m_image.isNull();
+	const bool picture = mode() != PageTags && !m_image.isNull();
+	(comments ? m_buttonComments : (mode() == PageTags ? m_buttonPage : m_buttonPicture))->setChecked(true);
 
 	m_picture->setVisible(picture);
 	m_title->setVisible(picture);
@@ -416,7 +432,7 @@ void DetailsPanel::refresh()
 		if (pageTags.isEmpty()) {
 			m_hint->setText(tr("Search something, then move the mouse over a picture to see its details and tags here."));
 		} else {
-			m_hint->setText(m_mode == PageTags ? tr("Tags on this page") : tr("Move the mouse over a picture to see its details. Tags on this page:"));
+			m_hint->setText(mode() == PageTags ? tr("Tags on this page") : tr("Move the mouse over a picture to see its details. Tags on this page:"));
 		}
 		m_tags->setTags(pageTags);
 		return;
@@ -484,7 +500,7 @@ void DetailsPanel::tagMenu(const QString &tag)
 	if (m_tab == nullptr && m_image.isNull()) {
 		return;
 	}
-	const QList<Tag> tags = m_mode != PageTags && !m_image.isNull() ? m_image->tags() : (m_tab != nullptr ? m_tab->results() : QList<Tag>());
+	const QList<Tag> tags = mode() != PageTags && !m_image.isNull() ? m_image->tags() : (m_tab != nullptr ? m_tab->results() : QList<Tag>());
 	const QList<Site*> sites = m_tab != nullptr ? m_tab->loadSites() : QList<Site*> { m_image->parentSite() };
 	TagContextMenu menu(tag, tags, QUrl(), m_profile, sites, false, this);
 	connect(&menu, &TagContextMenu::openNewTab, this, [this, tag]() { emit openInNewTab(tag); });
@@ -496,7 +512,7 @@ void DetailsPanel::tagMenu(const QString &tag)
 		connect(action, &QAction::triggered, this, [this, tag, prefix]() { changeSearch(tag, prefix); }, Qt::QueuedConnection);
 		menu.insertAction(first, action);
 	};
-	Site *site = m_mode != PageTags && !m_image.isNull() ? m_image->parentSite() : (sites.isEmpty() ? nullptr : sites.first());
+	Site *site = mode() != PageTags && !m_image.isNull() ? m_image->parentSite() : (sites.isEmpty() ? nullptr : sites.first());
 	if (site != nullptr) {
 		Tag full(tag);
 		for (const Tag &known : tags) {

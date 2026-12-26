@@ -25,6 +25,7 @@ class PopupBox : public QFrame
 
 	protected:
 		void paintEvent(QPaintEvent *event) override;
+		void showEvent(QShowEvent *event) override;
 };
 
 // 69: search codes (rating:, order:, score:...) as buttons

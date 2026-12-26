@@ -20,6 +20,7 @@ class QLineEdit;
 class QPushButton;
 class QTimer;
 class VerticalScrollArea;
+class WallCursor;
 
 // 69: page with the pictures the user likes
 class LikedTab : public QWidget
@@ -28,13 +29,16 @@ class LikedTab : public QWidget
 
 	public:
 		LikedTab(Profile *profile, DownloadQueue *downloadQueue, MainWindow *parent);
+		WallCursor *wallCursor() const;
+		void zoomWall(int direction);
+		void focusFilter();
+		void applyShape();
 
 	signals:
 		void imageHovered(const QSharedPointer<Image> &img, const QPixmap &pixmap);
 
 	protected:
 		void showEvent(QShowEvent *event) override;
-		bool eventFilter(QObject *object, QEvent *event) override;
 
 	private:
 		void refresh();
@@ -46,8 +50,9 @@ class LikedTab : public QWidget
 		QLabel *m_count, *m_empty;
 		QLineEdit *m_filter;
 		QComboBox *m_order;
-		QPushButton *m_downloadAll, *m_more;
+		QPushButton *m_downloadAll, *m_more, *m_shape;
 		VerticalScrollArea *m_scroll;
+		WallCursor *m_wallCursor;
 		QWidget *m_wallWidget;
 		FixedSizeGridLayout *m_wall = nullptr;
 		QTimer *m_timer;

@@ -65,9 +65,39 @@ void Extras69::reload()
 			}
 		}
 	}
+	m_downloaded.clear();
+	QFile downloads(m_profile->getPath() + "/69-downloaded.txt");
+	if (downloads.open(QFile::ReadOnly)) {
+		while (!downloads.atEnd()) {
+			const QString line = QString::fromUtf8(downloads.readLine()).trimmed();
+			if (!line.isEmpty()) {
+				m_downloaded.insert(line);
+			}
+		}
+	}
+
 	emit tagsChanged();
 	emit searchesChanged();
 	emit likedChanged({}, false);
+}
+
+bool Extras69::wasDownloaded(const QSharedPointer<Image> &img) const
+{ return !img.isNull() && m_downloaded.contains(key(img.data())); }
+
+void Extras69::addDownloaded(const QSharedPointer<Image> &img)
+{
+	if (img.isNull()) {
+		return;
+	}
+	const QString line = key(img.data());
+	if (!m_downloaded.contains(line)) {
+		m_downloaded.insert(line);
+		QFile file(m_profile->getPath() + "/69-downloaded.txt");
+		if (file.open(QFile::WriteOnly | QFile::Append)) {
+			file.write(line.toUtf8() + "\n");
+		}
+	}
+	emit downloaded(img);
 }
 
 

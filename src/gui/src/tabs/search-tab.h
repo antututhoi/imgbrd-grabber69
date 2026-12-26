@@ -28,6 +28,7 @@ class ImagePreview;
 class FixedSizeGridLayout;
 class TextEdit;
 class VerticalScrollArea;
+class WallCursor;
 class QFrame;
 class QSlider;
 
@@ -41,7 +42,6 @@ class SearchTab : public QWidget
 	public:
 		~SearchTab() override;
 		void init();
-		void mousePressEvent(QMouseEvent *e) override;
 		virtual QList<Site*> sources();
 		virtual QString tags() const = 0;
 		const QList<Tag> &results() const;
@@ -76,6 +76,15 @@ class SearchTab : public QWidget
 		int selectionCount() const;
 		bool isSelected(const QSharedPointer<Image> &img) const;
 		void setSelected(const QSharedPointer<Image> &img, bool selected);
+		void toggleSelected(const QSharedPointer<Image> &img);
+
+		// 69: shortcuts
+		WallCursor *wallCursor() const;
+		bool canRunShortcut(const QString &id) const;
+		void runShortcut(const QString &id);
+		void selectRange(const QSharedPointer<Image> &img); // from the last one to this one
+		void zoomWall(int direction);
+		void applyShape();
 
 	protected:
 		void setSelectedSources(QSettings *settings);
@@ -109,6 +118,7 @@ class SearchTab : public QWidget
 		void setWallWidth(int width, bool save = true);
 		void updateSelection();
 		void selectAll();
+		QPushButton *buttonFor(const QString &id) const;
 		void refreshSelected(const QSharedPointer<Image> &img); // same picture, loaded again
 		QList<QSharedPointer<Image>> visibleImages(const QSharedPointer<Image> &img) const;
 		void applyHide();
@@ -227,10 +237,12 @@ class SearchTab : public QWidget
 		bool m_workspace = false;
 		bool m_compact = false;
 		int m_wallWidth = 220;
+		WallCursor *m_wallCursor = nullptr;
 		QFrame *m_selectionBar = nullptr;
 		QPushButton *m_selectionShow = nullptr;
 		QSlider *m_wallSlider = nullptr;
 		QPushButton *m_hideButton = nullptr;
+		QPushButton *m_shapeButton = nullptr;
 
 		// UI stuff
 		TextEdit *m_postFiltering = nullptr;

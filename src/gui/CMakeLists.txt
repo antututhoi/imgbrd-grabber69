@@ -95,6 +95,7 @@ file(GLOB SOURCES
 	"src/utils/md5-database-converter/*.cpp"
 	"src/utils/md5-fix/*.cpp"
 	"src/utils/tag-loader/*.cpp"
+	"src/shortcuts/*.cpp"
 	"src/viewer/*.cpp"
 	"src/viewer/players/*.cpp"
 	"resources/*.rc"

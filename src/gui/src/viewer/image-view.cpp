@@ -56,8 +56,6 @@ void ImageView::setNotesVisible(bool visible)
 	m_hoverNote = -1;
 	update();
 }
-void ImageView::setWheelZoom(bool zoom)
-{ m_wheelZoom = zoom; }
 bool ImageView::isFit() const
 { return m_fit; }
 
@@ -94,6 +92,27 @@ void ImageView::actualSize()
 	m_fit = false;
 	const QPointF center(width() / 2.0, height() / 2.0);
 	zoomBy(1.0 / m_zoom, center);
+}
+
+void ImageView::toggleZoom(const QPointF &center)
+{
+	m_dragging = false;
+	const QPointF point = center.isNull() ? QPointF(width() / 2.0, height() / 2.0) : center;
+	if (m_fit && fitZoom() < 0.999) {
+		m_fit = false;
+		zoomBy(1.0 / m_zoom, point);
+	} else if (m_fit) {
+		zoomBy(2.0, point);
+	} else {
+		fit();
+	}
+}
+
+void ImageView::moveBy(const QPointF &step)
+{
+	m_offset += step;
+	clampOffset();
+	update();
 }
 
 void ImageView::zoomBy(double factor, QPointF center)
@@ -247,32 +266,12 @@ void ImageView::resizeEvent(QResizeEvent *event)
 	}
 }
 
-void ImageView::wheelEvent(QWheelEvent *event)
-{
-	const int angle = event->angleDelta().y();
-	if (m_wheelZoom != event->modifiers().testFlag(Qt::ControlModifier)) {
-		if (angle != 0) {
-			zoomBy(qPow(1.0018, angle), event->position());
-		}
-	} else {
-		m_wheelSum += angle;
-		if (qAbs(m_wheelSum) >= 120) {
-			const int direction = m_wheelSum < 0 ? 1 : -1;
-			m_wheelSum = 0;
-			emit wheelStep(direction);
-		}
-	}
-	event->accept();
-}
-
 void ImageView::mousePressEvent(QMouseEvent *event)
 {
 	if (event->button() == Qt::LeftButton) {
 		m_last = event->position();
 		m_dragging = true;
 		updateCursor();
-	} else if (event->button() == Qt::MiddleButton) {
-		emit middleClicked();
 	} else {
 		event->ignore();
 	}
@@ -302,21 +301,9 @@ void ImageView::mouseReleaseEvent(QMouseEvent *event)
 	updateCursor();
 }
 
+// The double click itself is a shortcut like the others
 void ImageView::mouseDoubleClickEvent(QMouseEvent *event)
-{
-	if (event->button() != Qt::LeftButton) {
-		return;
-	}
-	m_dragging = false;
-	if (m_fit && fitZoom() < 0.999) {
-		m_fit = false;
-		zoomBy(1.0 / m_zoom, event->position());
-	} else if (m_fit) {
-		zoomBy(2.0, event->position());
-	} else {
-		fit();
-	}
-}
+{ mousePressEvent(event); }
 
 void ImageView::leaveEvent(QEvent *event)
 {

@@ -6,6 +6,7 @@
 #include <QWheelEvent>
 #include "models/image.h"
 #include "ui/ui-colors.h"
+#include "ui/wall-tile.h"
 
 static const int ITEM = 62;
 static const int SPACE = 6;
@@ -44,6 +45,13 @@ void FilmStrip::setSelected(const QSet<int> &selected)
 		m_selected = selected;
 		update();
 	}
+}
+
+void FilmStrip::setMarks(const QSet<int> &downloaded, const QSet<int> &liked)
+{
+	m_downloaded = downloaded;
+	m_liked = liked;
+	update();
 }
 
 void FilmStrip::setCurrent(int index)
@@ -119,6 +127,18 @@ void FilmStrip::paintEvent(QPaintEvent *event)
 			painter.drawPixmap(r.topLeft(), pixmap);
 		}
 		painter.restore();
+		// Same colours as on the wall
+		qreal x = r.left() + 4;
+		for (int kind = 0; kind < 2; ++kind) {
+			if ((kind == 0 ? m_downloaded : m_liked).contains(i)) {
+				const QRectF sign(x, r.bottom() - 17, 14, 14);
+				painter.setPen(QPen(QColor(0, 0, 0, 160), 1.5));
+				painter.setBrush(kind == 0 ? WallTile::savedColor() : WallTile::likedColor());
+				painter.drawEllipse(sign);
+				drawIcon69(painter, kind == 0 ? "check" : "heartFull", sign.adjusted(3, 3, -3, -3), kind == 0 ? QColor("#06141c") : QColor(Qt::white));
+				x += 16;
+			}
+		}
 		if (m_selected.contains(i)) {
 			const QRectF check(r.right() - 20, r.top() + 4, 17, 17);
 			painter.setPen(Qt::NoPen);

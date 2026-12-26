@@ -47,6 +47,7 @@ class FavoritesTab : public SearchTab
 		void checkFavorites();
 		void loadNextFavorite();
 		void favoritesBack();
+		bool isShowingResults() const; // 69
  		void setFavoriteViewed(const QString &tag, const QSharedPointer<Image> &img = {});
 		void viewed();
 		// Others

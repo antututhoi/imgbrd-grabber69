@@ -1,0 +1,516 @@
+#include "external/mp4-converter.h"
+#include <QCoreApplication>
+#include <QDir>
+#include <QElapsedTimer>
+#include <QFile>
+#include <QFileInfo>
+#include <QImage>
+#include <QImageReader>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QProcess>
+#include <QSaveFile>
+#include <QSettings>
+#include <QTemporaryDir>
+#include <QThreadPool>
+#include "functions.h"
+#include "logger.h"
+#include "models/profile.h"
+#include "utils/zip.h"
+#ifdef Q_OS_WIN
+	#include <windows.h>
+#endif
+
+
+Mp4Converter::Options Mp4Converter::Options::read(const QSettings *settings)
+{
+	Options options;
+	options.codec = settings->value("Save/Mp4/codec", "av1").toString();
+	options.graphicsCard = settings->value("Save/Mp4/graphicsCard", false).toBool();
+	options.quality = qBound(0, settings->value("Save/Mp4/quality", 1).toInt(), 2);
+	options.keepOriginal = settings->value("Save/Mp4/keepOriginal", false).toBool();
+	options.otherMp4 = settings->value("Save/Mp4/otherMp4", false).toBool();
+	return options;
+}
+
+bool Mp4Converter::isEnabled(const QSettings *settings)
+{ return settings->value("Save/Mp4/enabled", false).toBool(); }
+
+Mp4Converter *Mp4Converter::instance()
+{
+	static auto *converter = new Mp4Converter(qApp);
+	return converter;
+}
+
+Mp4Converter::Mp4Converter(QObject *parent)
+	: QObject(parent)
+{}
+
+
+static bool isVideoFile(const QString &path)
+{
+	static const QStringList videos { "webm", "mkv", "avi", "mov", "m4v", "mp4", "flv", "wmv", "mpg", "mpeg", "ts", "3gp", "ogv" };
+	return videos.contains(QFileInfo(path).suffix().toLower());
+}
+
+// The kind of animated picture ("gif", "webp", "apng", "avif"), whatever its name says
+static QString animatedKind(const QString &path)
+{
+	QFile file(path);
+	if (!file.open(QFile::ReadOnly)) {
+		return {};
+	}
+	const QByteArray start = file.read(32);
+	if (start.startsWith("GIF8")) {
+		// Two pictures or more
+		file.seek(0);
+		const QByteArray all = file.readAll();
+		const QByteArray sign = QByteArray::fromHex("0021f904");
+		const qsizetype first = all.indexOf(sign);
+		return first >= 0 && all.indexOf(sign, first + 4) >= 0 ? QStringLiteral("gif") : QString();
+	}
+	if (start.startsWith("RIFF") && start.mid(8, 8) == "WEBPVP8X") {
+		return (start.at(20) & 0x02) != 0 ? QStringLiteral("webp") : QString();
+	}
+	if (start.startsWith("\x89PNG")) {
+		file.seek(0);
+		const QByteArray head = file.read(2 * 1024 * 1024);
+		const qsizetype control = head.indexOf("acTL");
+		const qsizetype data = head.indexOf("IDAT");
+		return control >= 0 && (data < 0 || control < data) ? QStringLiteral("apng") : QString();
+	}
+	if (start.mid(4, 8) == "ftypavis") {
+		return QStringLiteral("avif");
+	}
+	return {};
+}
+
+bool Mp4Converter::isMoving(const QString &path)
+{ return isVideoFile(path) || !animatedKind(path).isEmpty(); }
+
+
+struct Output
+{
+	bool ok = false, started = false;
+	QString text, error;
+};
+
+// ffmpeg itself, or ffprobe. The time which is done comes in "out_time_us" lines
+static Output run(const QString &program, const QStringList &params, const std::function<void(qint64 us)> &progress = nullptr, const std::atomic<bool> *stop = nullptr)
+{
+	Output output;
+	QProcess process;
+	#ifdef Q_OS_WIN
+		// The computer stays usable
+		process.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments *args) { args->flags |= BELOW_NORMAL_PRIORITY_CLASS; });
+	#endif
+	log(QStringLiteral("[MP4] %1 %2").arg(program, params.join(' ')), Logger::Debug);
+	process.start(program, params, QIODevice::ReadOnly);
+	if (!process.waitForStarted(15000)) {
+		output.error = QStringLiteral("%1 was not found").arg(program);
+		return output;
+	}
+	output.started = true;
+
+	QByteArray text;
+	QElapsedTimer silence;
+	silence.start();
+	while (process.state() != QProcess::NotRunning) {
+		process.waitForReadyRead(300);
+		const QByteArray more = process.readAllStandardOutput();
+		if (!more.isEmpty()) {
+			silence.restart();
+			text += more;
+			if (progress != nullptr) {
+				const qsizetype last = text.lastIndexOf("out_time_us=");
+				const qsizetype end = text.indexOf('\n', last);
+				if (last >= 0 && end > last) {
+					progress(text.mid(last + 12, end - last - 12).trimmed().toLongLong());
+					text = text.mid(end);
+				}
+			}
+		}
+		const bool stopped = stop != nullptr && stop->load();
+		if (stopped || silence.elapsed() > 10 * 60 * 1000) {
+			process.kill();
+			process.waitForFinished(5000);
+			output.error = stopped ? QStringLiteral("Stopped") : QStringLiteral("FFmpeg did not answer anymore");
+			return output;
+		}
+	}
+	text += process.readAllStandardOutput();
+	output.text = QString::fromUtf8(text).trimmed();
+	output.error = QString::fromUtf8(process.readAllStandardError()).trimmed();
+	output.ok = process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
+	return output;
+}
+
+// Encoders from the best to the last possibility. Having one in FFmpeg does not mean that the graphics card can do it.
+static QStringList encodersFor(const QString &codec, bool graphicsCard)
+{
+	static const QString known = run("ffmpeg", { "-hide_banner", "-encoders" }).text;
+	QStringList wanted;
+	if (codec == QLatin1String("h264")) {
+		wanted = graphicsCard ? QStringList { "h264_nvenc", "h264_amf", "h264_qsv" } : QStringList();
+		wanted << "libx264";
+	} else if (codec == QLatin1String("h265")) {
+		wanted = graphicsCard ? QStringList { "hevc_nvenc", "hevc_amf", "hevc_qsv" } : QStringList();
+		wanted << "libx265";
+	} else {
+		wanted = graphicsCard ? QStringList { "av1_nvenc", "av1_amf", "av1_qsv" } : QStringList();
+		wanted << "libsvtav1" << "libaom-av1" << "librav1e";
+	}
+	if (!wanted.contains("libx264")) {
+		wanted << "libx264"; // better than nothing, for example for very small pictures
+	}
+	QStringList found;
+	for (const QString &encoder : qAsConst(wanted)) {
+		if (known.contains(" " + encoder + " ")) {
+			found.append(encoder);
+		}
+	}
+	return found;
+}
+
+static QStringList encoderParams(const QString &encoder, int quality)
+{
+	auto number = [quality](int best, int good, int small) { return QString::number(quality == 0 ? best : (quality == 1 ? good : small)); };
+	QStringList params { "-c:v", encoder };
+	if (encoder == QLatin1String("libsvtav1")) {
+		params << "-preset" << "6" << "-crf" << number(22, 29, 38);
+	} else if (encoder == QLatin1String("libaom-av1")) {
+		params << "-crf" << number(20, 28, 38) << "-b:v" << "0" << "-cpu-used" << "6" << "-row-mt" << "1";
+	} else if (encoder == QLatin1String("librav1e")) {
+		params << "-qp" << number(70, 95, 130) << "-speed" << "7";
+	} else if (encoder == QLatin1String("libx265")) {
+		params << "-preset" << "medium" << "-crf" << number(18, 23, 28) << "-x265-params" << "log-level=error";
+	} else if (encoder == QLatin1String("libx264")) {
+		params << "-preset" << "slow" << "-crf" << number(16, 20, 25);
+	} else if (encoder.endsWith(QLatin1String("_nvenc"))) {
+		params << "-preset" << "p6" << "-rc" << "vbr" << "-cq" << (encoder.startsWith("av1") ? number(24, 31, 39) : number(19, 24, 29)) << "-b:v" << "0";
+	} else if (encoder.endsWith(QLatin1String("_amf"))) {
+		const QString qp = encoder.startsWith("av1") ? number(70, 100, 140) : number(18, 23, 28);
+		params << "-quality" << "quality" << "-rc" << "cqp" << "-qp_i" << qp << "-qp_p" << qp;
+	} else if (encoder.endsWith(QLatin1String("_qsv"))) {
+		params << "-preset" << "slow" << "-global_quality" << number(20, 25, 31);
+	}
+	if (encoder.contains("hevc") || encoder.contains("265")) {
+		params << "-tag:v" << "hvc1"; // Apple programs want it
+	}
+	return params;
+}
+
+// Pictures one after the other, each with its own time
+static bool writeList(const QString &path, const QList<QPair<QString, int>> &frames)
+{
+	QFile file(path);
+	if (frames.isEmpty() || !file.open(QFile::WriteOnly)) {
+		return false;
+	}
+	QString list = "ffconcat version 1.0\n";
+	for (const auto &frame : frames) {
+		list += "file '" + frame.first + "'\nduration " + QString::number(qMax(10, frame.second) / 1000.0, 'f', 3) + '\n';
+	}
+	list += "file '" + frames.last().first + "'\n"; // else the last one has no time
+	return file.write(list.toUtf8()) > 0;
+}
+
+Mp4Converter::Result Mp4Converter::convert(const Job &job, const Options &options, const std::function<void(int)> &progress, const std::atomic<bool> *stop)
+{
+	Result result;
+	result.path = job.path;
+	const QFileInfo info(job.path);
+	if (!info.exists()) {
+		result.error = QStringLiteral("The file is not there anymore");
+		return result;
+	}
+	const bool ugoira = info.suffix().toLower() == QLatin1String("zip");
+	const QString kind = ugoira ? QString() : animatedKind(job.path);
+	const bool video = !ugoira && kind.isEmpty();
+	const bool mp4 = video && info.suffix().toLower() == QLatin1String("mp4");
+	if (video && !isVideoFile(job.path)) {
+		return result; // a normal picture
+	}
+
+	// What is inside
+	static const QHash<QString, QString> names { { "av1", "av1" }, { "h265", "hevc" }, { "h264", "h264" } };
+	QString codec, audio;
+	qint64 duration = 0;
+	if (video) {
+		const Output probe = run("ffprobe", { "-v", "error", "-show_entries", "stream=codec_type,codec_name:format=duration", "-of", "json", job.path });
+		const QJsonObject json = QJsonDocument::fromJson(probe.text.toUtf8()).object();
+		for (const auto &value : json["streams"].toArray()) {
+			const QJsonObject stream = value.toObject();
+			QString &name = stream["codec_type"].toString() == QLatin1String("audio") ? audio : codec;
+			if (name.isEmpty()) {
+				name = stream["codec_name"].toString();
+			}
+		}
+		duration = static_cast<qint64>(json["format"].toObject()["duration"].toString().toDouble() * 1000000);
+	}
+	const bool sameCodec = !codec.isEmpty() && codec == names.value(options.codec);
+	if (mp4 && (sameCodec || !options.otherMp4)) {
+		return result; // nothing to do
+	}
+
+	// Everything is made in the folder for temporary files: network drives don't like the way FFmpeg finishes a MP4 file
+	QTemporaryDir temp;
+	if (!temp.isValid()) {
+		result.error = QStringLiteral("No temporary folder");
+		return result;
+	}
+
+	QStringList input;
+	if (ugoira) {
+		if (job.frames.isEmpty() || !unzipFile(job.path, temp.path())) {
+			result.error = QStringLiteral("The site did not say how fast this ugoira moves");
+			return result;
+		}
+		QStringList files = QDir(temp.path()).entryList(QDir::Files, QDir::Name);
+		files.removeIf([](const QString &name) { return name.endsWith(QLatin1String(".json")); });
+		QList<QPair<QString, int>> frames = job.frames;
+		for (int i = 0; i < frames.count(); ++i) {
+			if (frames[i].first.isEmpty() || !files.contains(frames[i].first)) {
+				frames[i].first = files.value(i);
+			}
+			duration += frames[i].second * 1000;
+		}
+		if (files.count() < frames.count() || !writeList(temp.filePath("list.txt"), frames)) {
+			result.error = QStringLiteral("This ugoira is not complete");
+			return result;
+		}
+		input = QStringList { "-f", "concat", "-safe", "0", "-i", temp.filePath("list.txt") };
+	} else if (kind == QLatin1String("webp")) {
+		// FFmpeg can't read animated WebP files, Qt can
+		QImageReader reader(job.path);
+		reader.setDecideFormatFromContent(true);
+		QList<QPair<QString, int>> frames;
+		for (QImage image = reader.read(); !image.isNull(); image = reader.read()) {
+			const QString name = QStringLiteral("f%1.png").arg(frames.count(), 6, 10, QChar('0'));
+			if ((stop != nullptr && stop->load()) || !image.save(temp.filePath(name), "PNG", 90)) {
+				result.error = QStringLiteral("Stopped");
+				return result;
+			}
+			frames.append({ name, reader.nextImageDelay() > 0 ? reader.nextImageDelay() : 100 });
+			duration += frames.last().second * 1000;
+		}
+		if (frames.count() < 2 || !writeList(temp.filePath("list.txt"), frames)) {
+			result.error = QStringLiteral("This WebP file could not be read");
+			return result;
+		}
+		input = QStringList { "-f", "concat", "-safe", "0", "-i", temp.filePath("list.txt") };
+	} else if (kind == QLatin1String("apng")) {
+		input = QStringList { "-f", "apng", "-i", job.path };
+	} else {
+		input = QStringList { "-i", job.path };
+	}
+
+	const QString made = temp.filePath("out.mp4");
+	QStringList common { "-y", "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1" };
+	QStringList sound { "-an" };
+	if (!audio.isEmpty()) {
+		static const QStringList fine { "aac", "mp3", "ac3" };
+		sound = fine.contains(audio) ? QStringList { "-c:a", "copy" } : QStringList { "-c:a", "aac", "-b:a", "192k" };
+	}
+	// Even sizes are needed, and see-through parts become black
+	const QString even = "crop=trunc(iw/2)*2:trunc(ih/2)*2";
+	const QString filter = video ? even + ",format=yuv420p" : "format=gbrap,premultiply=inplace=1," + even + ",format=yuv420p";
+
+	QStringList attempts = sameCodec ? QStringList { "copy" } : QStringList();
+	const QStringList encoders = encodersFor(options.codec, options.graphicsCard);
+	attempts += encoders;
+	if (encoders.isEmpty()) {
+		result.error = QStringLiteral("FFmpeg was not found: put ffmpeg.exe and ffprobe.exe next to Grabber.exe");
+		return result;
+	}
+	int last = -1;
+	auto follow = [&progress, &last, duration](qint64 us) {
+		const int percent = duration > 0 ? static_cast<int>(qBound(qint64(0), us * 100 / duration, qint64(100))) : 0;
+		if (progress != nullptr && percent != last) {
+			last = percent;
+			progress(percent);
+		}
+	};
+	for (const QString &encoder : qAsConst(attempts)) {
+		QStringList params = common + input;
+		params << "-map" << "0:v:0" << "-map" << "0:a:0?";
+		if (encoder == QLatin1String("copy")) {
+			params << "-c:v" << "copy";
+		} else {
+			params << "-vf" << filter << encoderParams(encoder, options.quality) << "-fps_mode" << "vfr";
+		}
+		params << sound << "-map_metadata" << "0" << "-movflags" << "+faststart" << made;
+		QFile::remove(made);
+		const Output output = run("ffmpeg", params, follow, stop);
+		if (output.ok && QFileInfo(made).size() > 200) {
+			result.encoder = encoder;
+			break;
+		}
+		result.error = output.error.section('\n', -1);
+		log(QStringLiteral("[MP4] %1 did not work for `%2`: %3").arg(encoder, job.path, output.error), Logger::Warning);
+		if (stop != nullptr && stop->load()) {
+			return result;
+		}
+	}
+	if (result.encoder.isEmpty()) {
+		if (result.error.isEmpty()) {
+			result.error = QStringLiteral("FFmpeg could not convert this file");
+		}
+		return result;
+	}
+
+	// The new file is complete next to the old one before anything is deleted
+	const QString target = info.path() + "/" + info.completeBaseName() + ".mp4";
+	const QString part = target + ".part";
+	QFile::remove(part);
+	if (!QFile::copy(made, part) || QFileInfo(part).size() != QFileInfo(made).size()) {
+		QFile::remove(part);
+		result.error = QStringLiteral("The new file could not be written in %1").arg(QDir::toNativeSeparators(info.path()));
+		return result;
+	}
+	const QDateTime date = info.lastModified();
+	const bool samePlace = QFileInfo(target) == info;
+	if (samePlace && options.keepOriginal) {
+		QFile::rename(job.path, info.path() + "/" + info.completeBaseName() + ".original.mp4");
+	} else if (QFile::exists(target)) {
+		QFile::remove(target);
+	}
+	if (!QFile::rename(part, target)) {
+		result.error = QStringLiteral("The new file could not take its place: %1").arg(QDir::toNativeSeparators(part));
+		return result;
+	}
+	setFileCreationDate(target, date);
+	if (!samePlace && !options.keepOriginal) {
+		QFile::remove(job.path);
+	}
+	result.ok = true;
+	result.error.clear();
+	result.path = QDir::toNativeSeparators(target);
+	return result;
+}
+
+
+void Mp4Converter::setBackground(Profile *profile)
+{
+	m_profile = profile;
+	QFile file(profile->getPath() + "/69-mp4.json");
+	if (!file.open(QFile::ReadOnly)) {
+		return;
+	}
+	for (const auto &value : QJsonDocument::fromJson(file.readAll()).array()) {
+		const QJsonObject object = value.toObject();
+		Job job;
+		job.path = object["path"].toString();
+		job.md5 = object["md5"].toString();
+		for (const auto &frame : object["frames"].toArray()) {
+			job.frames.append({ frame.toArray()[0].toString(), frame.toArray()[1].toInt() });
+		}
+		if (!job.path.isEmpty()) {
+			m_jobs.append(job);
+		}
+	}
+	file.close();
+	next();
+}
+
+bool Mp4Converter::isBackground() const
+{ return m_profile != nullptr; }
+int Mp4Converter::count() const
+{ return m_jobs.count(); }
+
+bool Mp4Converter::isWaiting(const QString &path) const
+{
+	for (const Job &job : m_jobs) {
+		if (QFileInfo(job.path) == QFileInfo(path)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void Mp4Converter::remember() const
+{
+	const QString path = m_profile->getPath() + "/69-mp4.json";
+	if (m_jobs.isEmpty()) {
+		QFile::remove(path);
+		return;
+	}
+	QJsonArray list;
+	for (const Job &job : m_jobs) {
+		QJsonArray frames;
+		for (const auto &frame : job.frames) {
+			frames.append(QJsonArray { frame.first, frame.second });
+		}
+		list.append(QJsonObject { { "path", job.path }, { "md5", job.md5 }, { "frames", frames } });
+	}
+	QSaveFile file(path);
+	if (file.open(QFile::WriteOnly)) {
+		file.write(QJsonDocument(list).toJson(QJsonDocument::Compact));
+		file.commit();
+	}
+}
+
+void Mp4Converter::add(const Job &job)
+{
+	if (isWaiting(job.path)) {
+		return;
+	}
+	m_jobs.append(job);
+	remember();
+	emit added(job.path);
+	next();
+}
+
+void Mp4Converter::next()
+{
+	if (m_running || m_jobs.isEmpty() || m_profile == nullptr || m_stop) {
+		return;
+	}
+	m_running = true;
+	const Job job = m_jobs.first();
+	const Options options = Options::read(m_profile->getSettings());
+	emit progress(job.path, 0);
+	QThreadPool::globalInstance()->start([this, job, options]() {
+		const Result result = convert(job, options, [this, job](int percent) {
+			QMetaObject::invokeMethod(this, [this, job, percent]() { emit progress(job.path, percent); }, Qt::QueuedConnection);
+		}, &m_stop);
+		QMetaObject::invokeMethod(this, [this, job, result]() { done(job, result); }, Qt::QueuedConnection);
+	});
+}
+
+void Mp4Converter::done(const Job &job, const Result &result)
+{
+	m_running = false;
+	if (m_stop || m_profile == nullptr) {
+		return; // goes on the next time
+	}
+	if (!m_jobs.isEmpty()) {
+		m_jobs.removeFirst();
+	}
+	remember();
+
+	if (result.ok) {
+		log(QStringLiteral("[MP4] `%1` is now `%2` (%3)").arg(job.path, result.path, result.encoder), Logger::Info);
+		if (!job.md5.isEmpty()) {
+			if (!QFile::exists(job.path)) {
+				m_profile->removeMd5(job.md5, job.path);
+			}
+			m_profile->addMd5(job.md5, result.path);
+		}
+		if (job.after != nullptr) {
+			job.after(result.path);
+		}
+	} else if (!result.error.isEmpty()) {
+		log(QStringLiteral("[MP4] `%1` stays as it is: %2").arg(job.path, result.error), Logger::Error);
+	}
+	emit finished(job.path, result.path, result.error);
+	next();
+}
+
+// When the program is closed
+void Mp4Converter::stop()
+{
+	m_stop = true;
+	QThreadPool::globalInstance()->waitForDone(8000);
+}

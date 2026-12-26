@@ -10,6 +10,7 @@
 #include <QVariant>
 #include "language-loader.h"
 #include "network/network-manager.h"
+#include "shortcuts/shortcuts.h"
 
 
 namespace Ui
@@ -21,6 +22,7 @@ namespace Ui
 class SearchTab;
 class DetailsPanel;
 class FavoritesTab;
+class FolderPanel;
 class ImageContextMenu;
 class InlineViewer;
 class LikedTab;
@@ -43,8 +45,9 @@ class Site;
 class TabSelector;
 class Tag;
 class ThemeLoader;
+class WallCursor;
 
-class MainWindow : public QMainWindow
+class MainWindow : public QMainWindow, public ShortcutHost
 {
 	Q_OBJECT
 
@@ -57,11 +60,17 @@ class MainWindow : public QMainWindow
 		void saveImage(const QSharedPointer<Image> &img); // 69
 		void addToDownloads(const QSharedPointer<Image> &img); // 69
 
+		// 69: shortcuts, see main-window-shortcuts.cpp
+		QStringList shortcutAreas(const ShortcutTrigger &trigger) override;
+		bool canRunShortcut(const QString &id, const ShortcutTrigger &trigger) override;
+		void runShortcut(const QString &id, const ShortcutTrigger &trigger) override;
+
 	public slots:
 		// Menus
 		void options();
 		void optionsClosed();
 		void restart(); // 69
+		void convertFolder(); // 69
 		void saveSession(); // 69: tabs, layout, downloads list...
 		void aboutAuthor();
 		void aboutWebsite();
@@ -139,6 +148,15 @@ class MainWindow : public QMainWindow
 		void setTabOrder(const QList<SearchTab*> &tabs);
 		void connectDetails(DetailsPanel *details);
 		void setMenuIcons();
+		void setupFolders();
+		void setupShortcuts();
+		void showShortcuts();
+		void runWallShortcut(const QString &id, const ShortcutTrigger &trigger);
+		WallCursor *currentWall() const;
+		bool isViewerOpen() const;
+		void focusPictures();
+		void focusPart(int step);
+		void openOptions(const QString &page);
 		QList<SearchTab*> orderedTabs() const;
 		bool eventFilter(QObject *object, QEvent *event) override;
 
@@ -180,7 +198,8 @@ class MainWindow : public QMainWindow
 		RailButton *m_railSearch = nullptr, *m_railFavorites = nullptr, *m_railDownloads = nullptr, *m_railMonitors = nullptr, *m_railLog = nullptr;
 		TabSidebar *m_tabSidebar = nullptr;
 		DetailsPanel *m_details = nullptr;
-		QDockWidget *m_tabsDock = nullptr, *m_detailsDock = nullptr;
+		QDockWidget *m_tabsDock = nullptr, *m_detailsDock = nullptr, *m_foldersDock = nullptr;
+		FolderPanel *m_folders = nullptr;
 		QPointer<SearchTab> m_lastSearchTab;
 		RailButton *m_railLiked = nullptr, *m_railLock = nullptr;
 		LikedTab *m_likedTab = nullptr;

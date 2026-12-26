@@ -18,13 +18,15 @@
 #include <QtConcurrent>
 #include "downloader/download-queue.h"
 #include "downloader/image-downloader.h"
+#include "external/mp4-converter.h"
+#include "extras69.h"
 #include "functions.h"
 #include "helpers.h"
 #include "models/profile.h"
 #include "models/site.h"
 #include "ui/ui-colors.h"
 
-enum ActivityRole { IdRole = Qt::UserRole, TitleRole, InfoRole2, StateRole, RatioRole, ThumbRole };
+enum ActivityRole { IdRole = Qt::UserRole, TitleRole, InfoRole2, StateRole, RatioRole, ThumbRole, BusyRole };
 
 
 class ActivityDelegate : public QStyledItemDelegate
@@ -84,7 +86,7 @@ class ActivityDelegate : public QStyledItemDelegate
 			painter->setPen(state == DownloadActivity::Failed ? red : c.dim);
 			painter->drawText(QRectF(left, row.top() + 28, right - left, 17), Qt::AlignLeft | Qt::AlignVCenter, QFontMetrics(font).elidedText(index.data(InfoRole2).toString(), Qt::ElideMiddle, int(right - left)));
 
-			if (state == DownloadActivity::Running || state == DownloadActivity::Waiting) {
+			if (index.data(BusyRole).toBool()) {
 				const QRectF bar(left, row.bottom() - 13, right - left, 5);
 				painter->setPen(Qt::NoPen);
 				painter->setBrush(c.outline);
@@ -143,7 +145,7 @@ DownloadActivity::DownloadActivity(Profile *profile, DownloadQueue *queue, QWidg
 	m_list->setMouseTracking(true);
 	m_list->viewport()->setMouseTracking(true);
 	m_list->setSelectionMode(QAbstractItemView::NoSelection);
-	m_list->setFocusPolicy(Qt::NoFocus);
+	m_list->setFocusPolicy(Qt::TabFocus);
 	m_list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
 	m_list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 	m_list->setUniformItemSizes(true);
@@ -174,6 +176,10 @@ DownloadActivity::DownloadActivity(Profile *profile, DownloadQueue *queue, QWidg
 	});
 
 	connect(queue, &DownloadQueue::added, this, &DownloadActivity::added);
+	Mp4Converter *converter = Mp4Converter::instance();
+	connect(converter, &Mp4Converter::added, this, &DownloadActivity::updateSummary);
+	connect(converter, &Mp4Converter::progress, this, [this](const QString &path, int percent) { conversion(path, percent, QString(), QString()); });
+	connect(converter, &Mp4Converter::finished, this, [this](const QString &path, const QString &newPath, const QString &error) { conversion(path, -1, newPath, error); });
 	connect(queue, &DownloadQueue::started, this, [this](ImageDownloader *downloader) {
 		for (auto it = m_entries.begin(); it != m_entries.end(); ++it) {
 			if (it->downloader == downloader && it->state == Waiting) {
@@ -264,6 +270,12 @@ void DownloadActivity::finished(int id, const QList<ImageSaveResult> &results)
 	if (entry.total <= 0) {
 		entry.total = entry.state == Done ? QFileInfo(entry.path).size() : 0;
 	}
+	if (entry.state == Done && Mp4Converter::instance()->isWaiting(entry.path)) {
+		entry.converting = 0;
+	}
+	if (entry.state == Done || entry.state == Exists) {
+		Extras69::get(m_profile)->addDownloaded(entry.image);
+	}
 	updateItem(id);
 	updateSummary();
 
@@ -301,6 +313,7 @@ void DownloadActivity::updateItem(int id)
 	}
 
 	QString info;
+	double ratio = entry.total > 0 ? qBound(0.0, double(entry.current) / entry.total, 1.0) : 0.0;
 	switch (entry.state)
 	{
 		case Waiting: info = tr("Waiting"); break;
@@ -310,14 +323,21 @@ void DownloadActivity::updateItem(int id)
 				info += QStringLiteral("  ·  ") + tr("%1/s").arg(formatFilesize(entry.speed));
 			}
 			break;
-		case Done: info = (entry.total > 0 ? formatFilesize(entry.total) + "  ·  " : QString()) + (entry.missesDetails ? tr("Saved without its artist, the site did not give the details") + "  ·  " : QString()) + entry.path; break;
+		case Done:
+			if (entry.converting >= 0) {
+				info = (entry.converting > 0 ? tr("Converting to MP4: %1 %").arg(entry.converting) : tr("Waits to be converted to MP4")) + "  ·  " + entry.path;
+				ratio = entry.converting / 100.0;
+				break;
+			}
+			info = (entry.note.isEmpty() ? QString() : entry.note + "  ·  ") + (entry.total > 0 ? formatFilesize(entry.total) + "  ·  " : QString()) + (entry.missesDetails ? tr("Saved without its artist, the site did not give the details") + "  ·  " : QString()) + entry.path; break;
 		case Exists: info = tr("Already downloaded") + (entry.path.isEmpty() ? QString() : "  ·  " + entry.path); break;
 		case Failed: info = entry.error; break;
 	}
 	entry.item->setData(TitleRole, title);
 	entry.item->setData(InfoRole2, info);
 	entry.item->setData(StateRole, static_cast<int>(entry.state));
-	entry.item->setData(RatioRole, entry.total > 0 ? qBound(0.0, double(entry.current) / entry.total, 1.0) : 0.0);
+	entry.item->setData(RatioRole, ratio);
+	entry.item->setData(BusyRole, entry.state == Running || entry.state == Waiting || entry.converting >= 0);
 	if (entry.item->data(ThumbRole).isNull()) {
 		const QPixmap preview = static_cast<const Image*>(entry.image.data())->previewImage();
 		if (!preview.isNull()) {
@@ -325,6 +345,30 @@ void DownloadActivity::updateItem(int id)
 			const QPixmap scaled = preview.scaled(size, size, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
 			entry.item->setData(ThumbRole, scaled.copy((scaled.width() - size) / 2, (scaled.height() - size) / 4, size, size));
 		}
+	}
+}
+
+// A file becomes a MP4 file
+void DownloadActivity::conversion(const QString &path, int percent, const QString &newPath, const QString &error)
+{
+	const QFileInfo file(path);
+	for (auto it = m_entries.begin(); it != m_entries.end(); ++it) {
+		if (it->path.isEmpty() || QFileInfo(it->path) != file) {
+			continue;
+		}
+		it->converting = percent;
+		if (percent < 0) {
+			it->note = error.isEmpty() ? QString() : tr("Not converted: %1").arg(error);
+			if (error.isEmpty() && !newPath.isEmpty()) {
+				it->path = newPath;
+				it->total = QFileInfo(newPath).size();
+				Extras69::get(m_profile)->addDownloaded(it->image);
+			}
+		}
+		updateItem(it.key());
+	}
+	if (percent < 0) {
+		updateSummary();
 	}
 }
 
@@ -349,7 +393,11 @@ void DownloadActivity::updateSummary()
 	if (speed > 0) {
 		parts.append(tr("%1/s").arg(formatFilesize(speed)));
 	}
-	m_summary->setText(m_entries.isEmpty() ? QString() : parts.join(QStringLiteral("   ·   ")));
+	const int conversions = Mp4Converter::instance()->count();
+	if (conversions > 0) {
+		parts.append(tr("%n to convert to MP4", "", conversions));
+	}
+	m_summary->setText(m_entries.isEmpty() && conversions == 0 ? QString() : parts.join(QStringLiteral("   ·   ")));
 	m_retry->setVisible(failedCount > 0);
 	m_clear->setVisible(done + failedCount > 0);
 	emit activeChanged(active);
@@ -442,6 +490,9 @@ bool DownloadActivity::eventFilter(QObject *object, QEvent *event)
 			menu.addAction(menuIcon69("image"), tr("Open the picture"), this, [this, image]() { emit openImage(image); });
 			if (!path.isEmpty()) {
 				menu.addAction(menuIcon69("folder"), tr("Show in its folder"), this, [path]() { showInGraphicalShell(path); });
+			}
+			if (!path.isEmpty() && entry.converting < 0 && !path.endsWith(QLatin1String(".mp4"), Qt::CaseInsensitive) && Mp4Converter::isMoving(path)) {
+				menu.addAction(menuIcon69("play"), tr("Convert to MP4"), this, [path, image]() { Mp4Converter::instance()->add({ path, image->md5(), {}, nullptr }); });
 			}
 			if (entry.state == Failed) {
 				menu.addAction(menuIcon69("retry"), tr("Retry"), this, [this, id]() { retry(id); });

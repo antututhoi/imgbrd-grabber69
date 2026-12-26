@@ -9,6 +9,7 @@
 #include <QPointer>
 #include <QSharedPointer>
 #include <QWidget>
+#include "shortcuts/shortcuts.h"
 
 
 class DownloadQueue;
@@ -27,7 +28,7 @@ class SearchTab;
 class VideoPlayer;
 
 // 69: viewer inside the main window, over the pictures
-class InlineViewer : public QWidget
+class InlineViewer : public QWidget, public ShortcutHost
 {
 	Q_OBJECT
 
@@ -42,6 +43,12 @@ class InlineViewer : public QWidget
 		void setOwnWindow(QPushButton **details); // in a separate window; gives the button of the details panel
 		void stop();
 
+		// The window around it asks it too; alone in full screen
+		bool isPicture(const QWidget *widget) const;
+		QStringList shortcutAreas(const ShortcutTrigger &trigger) override;
+		bool canRunShortcut(const QString &id, const ShortcutTrigger &trigger) override;
+		void runShortcut(const QString &id, const ShortcutTrigger &trigger) override;
+
 	public slots:
 		void next();
 		void previous();
@@ -55,11 +62,11 @@ class InlineViewer : public QWidget
 		void imageChanged(const QSharedPointer<Image> &img, const QPixmap &pixmap);
 		void closed();
 		void separateWindow(const QList<QSharedPointer<Image>> &images, const QSharedPointer<Image> &img, SearchTab *tab);
-		void contextMenu(const QSharedPointer<Image> &img);
+		void contextMenu(const QSharedPointer<Image> &img, const QPoint &pos);
+		void queueRequested(const QSharedPointer<Image> &img);
 
 	protected:
 		bool eventFilter(QObject *object, QEvent *event) override;
-		void keyPressEvent(QKeyEvent *event) override;
 		void resizeEvent(QResizeEvent *event) override;
 		void paintEvent(QPaintEvent *event) override;
 		void mouseMoveEvent(QMouseEvent *event) override;
@@ -80,11 +87,12 @@ class InlineViewer : public QWidget
 		void loadNotes();
 		void refreshButtons();
 		void refreshSelection();
+		void refreshMarks();
 		void showBars();
 		void placeOverlays();
 		void fitTitle();
 		void scheduleSlide();
-		QPushButton *addButton(const QString &icon, const QString &tooltip);
+		QPushButton *addButton(const QString &icon, const QString &tooltip, const QString &action);
 
 		Profile *m_profile;
 		DownloadQueue *m_downloadQueue;
@@ -93,6 +101,7 @@ class InlineViewer : public QWidget
 		QSharedPointer<Image> m_image;
 		int m_index = -1;
 		QString m_titleText;
+		QString m_badFile; // a downloaded file which can't be played here, for example AV1 without the right decoder
 		QHash<const Image*, QPointer<ImageDownloader>> m_downloaders;
 		QFutureWatcher<QImage> m_decoder;
 		QSharedPointer<Image> m_decoding;

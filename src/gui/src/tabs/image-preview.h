@@ -4,6 +4,7 @@
 #include <functional>
 #include <QObject>
 #include <QPixmap>
+#include <QPoint>
 #include <QPointer>
 #include <QSharedPointer>
 #include <QString>
@@ -42,6 +43,8 @@ class ImagePreview : public QObject
 		void toggleLike();
 		void watchDownload(ImageDownloader *downloader); // shows its progress on the picture
 		bool applyHide(); // returns true if the picture is hidden by the switches
+		void runButton(const QString &button); // one of the round buttons, or something else from the keyboard
+		void showMenu(const QPoint &pos);
 
 	protected:
 		void showLoadingMessage();
@@ -69,8 +72,6 @@ class ImagePreview : public QObject
 		void downloaded();
 
 	private:
-		void tileButton(const QString &button);
-
 		QSharedPointer<Image> m_image;
 		QWidget *m_container;
 		Profile *m_profile;

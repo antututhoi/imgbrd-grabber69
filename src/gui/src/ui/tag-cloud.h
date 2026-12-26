@@ -23,6 +23,7 @@ class TagCloud : public QWidget
 		int heightForWidth(int width) const override;
 		QSize sizeHint() const override;
 		QSize minimumSizeHint() const override;
+		QList<QRect> chipRects() const; // for the keyboard
 
 	signals:
 		void tagClicked(const QString &tag);

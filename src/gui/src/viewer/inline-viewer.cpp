@@ -1,16 +1,19 @@
 #include "viewer/inline-viewer.h"
+#include <QAbstractButton>
 #include <QApplication>
+#include <QContextMenuEvent>
 #include <QDesktopServices>
+#include <QDir>
 #include <QFile>
 #include <QHBoxLayout>
 #include <QImageReader>
-#include <QKeyEvent>
 #include <QLabel>
 #include <QPainter>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QSettings>
 #include <QSet>
+#include <QSlider>
 #include <QStackedWidget>
 #include <QStyle>
 #include <QTimer>
@@ -18,11 +21,13 @@
 #include <QUuid>
 #include <QVBoxLayout>
 #include <QtConcurrent>
+#include <QtMath>
 #include "downloader/download-queue.h"
 #include "downloader/image-downloader.h"
 #include "extras69.h"
 #include "filename/filename.h"
 #include "functions.h"
+#include "image-actions.h"
 #include "logger.h"
 #include "models/image.h"
 #include "models/profile.h"
@@ -56,8 +61,9 @@ InlineViewer::InlineViewer(Profile *profile, DownloadQueue *downloadQueue, QWidg
 	top->setContentsMargins(8, 4, 8, 0);
 	top->setSpacing(5);
 	m_close = new QPushButton(m_top);
-	m_close->setToolTip(tr("Back to the pictures (Esc)"));
-	m_close->setFocusPolicy(Qt::NoFocus);
+	m_close->setToolTip(tr("Back to the pictures"));
+	Shortcuts::bind(m_close, "viewer.close");
+	m_close->setFocusPolicy(Qt::TabFocus);
 	top->addWidget(m_close);
 	m_title = new QLabel(m_top);
 	m_title->setObjectName("viewerTitle");
@@ -67,16 +73,16 @@ InlineViewer::InlineViewer(Profile *profile, DownloadQueue *downloadQueue, QWidg
 	m_zoom = new QLabel(m_top);
 	m_zoom->setObjectName("panelInfo");
 	top->addWidget(m_zoom);
-	m_select = addButton("select", tr("Select (X)"));
+	m_select = addButton("select", tr("Select"), "viewer.select");
 	m_select->setObjectName("viewerSelect");
-	m_like = addButton("heart", tr("Like (L)"));
-	m_save = addButton("download", tr("Download (S)"));
-	m_notesButton = addButton("note", tr("Translation notes (N)"));
+	m_like = addButton("heart", tr("Like"), "viewer.like");
+	m_save = addButton("download", tr("Download"), "viewer.download");
+	m_notesButton = addButton("note", tr("Translation notes"), "viewer.notes");
 	m_notesButton->setCheckable(true);
-	m_browser = addButton("browser", tr("Open in browser (B)"));
-	m_slides = addButton("slides", tr("Slideshow (Space)"));
-	m_separate = addButton("window", tr("Open in a new window (W)"));
-	m_fullButton = addButton("full", tr("Full screen (F)"));
+	m_browser = addButton("browser", tr("Open in browser"), "viewer.browser");
+	m_slides = addButton("slides", tr("Slideshow"), "viewer.slideshow");
+	m_separate = addButton("window", tr("Open in a new window"), "viewer.window");
+	m_fullButton = addButton("full", tr("Full screen"), "viewer.full");
 	layout->addWidget(m_top);
 
 	m_progress = new QProgressBar(this);
@@ -101,9 +107,11 @@ InlineViewer::InlineViewer(Profile *profile, DownloadQueue *downloadQueue, QWidg
 	m_next = new QPushButton(m_stack);
 	for (QPushButton *button : { m_previous, m_next }) {
 		button->setObjectName("viewerArrow");
-		button->setFocusPolicy(Qt::NoFocus);
+		button->setFocusPolicy(Qt::TabFocus);
 		button->setFixedSize(42, 42);
 	}
+	Shortcuts::bind(m_previous, "viewer.previous");
+	Shortcuts::bind(m_next, "viewer.next");
 	connect(m_previous, &QPushButton::clicked, this, &InlineViewer::previous);
 	connect(m_next, &QPushButton::clicked, this, &InlineViewer::next);
 
@@ -124,13 +132,7 @@ InlineViewer::InlineViewer(Profile *profile, DownloadQueue *downloadQueue, QWidg
 		}
 	});
 	connect(m_strip, &FilmStrip::clicked, this, [this](int index) { show(index); });
-	connect(m_view, &ImageView::wheelStep, this, &InlineViewer::step);
 	connect(m_view, &ImageView::zoomChanged, this, [this](int percent) { m_zoom->setText(QStringLiteral("%1 %").arg(percent)); });
-	connect(m_view, &ImageView::middleClicked, this, [this]() {
-		if (m_profile->getSettings()->value("imageCloseMiddleClick", true).toBool()) {
-			closeViewer();
-		}
-	});
 	connect(&m_decoder, &QFutureWatcher<QImage>::finished, this, [this]() {
 		if (m_decoding != m_image || !isVisible()) {
 			return;
@@ -168,7 +170,11 @@ InlineViewer::InlineViewer(Profile *profile, DownloadQueue *downloadQueue, QWidg
 	});
 
 	Extras69 *extras = Extras69::get(profile);
-	connect(extras, &Extras69::likedChanged, this, &InlineViewer::refreshButtons);
+	connect(extras, &Extras69::likedChanged, this, [this]() {
+		refreshButtons();
+		refreshMarks();
+	});
+	connect(extras, &Extras69::downloaded, this, &InlineViewer::refreshMarks);
 	qApp->installEventFilter(this);
 	refreshButtons();
 }
@@ -178,12 +184,13 @@ InlineViewer::~InlineViewer()
 	m_decoder.waitForFinished();
 }
 
-QPushButton *InlineViewer::addButton(const QString &icon, const QString &tooltip)
+QPushButton *InlineViewer::addButton(const QString &icon, const QString &tooltip, const QString &action)
 {
 	auto *button = new QPushButton(m_top);
 	button->setProperty("icon69", icon);
 	button->setToolTip(tooltip);
-	button->setFocusPolicy(Qt::NoFocus);
+	Shortcuts::bind(button, action);
+	button->setFocusPolicy(Qt::TabFocus);
 	button->setIconSize(QSize(18, 18));
 	m_top->layout()->addWidget(button);
 	return button;
@@ -214,13 +221,13 @@ void InlineViewer::open(const QList<QSharedPointer<Image>> &images, const QShare
 	if (!m_images.contains(image)) {
 		m_images = { image };
 	}
-	m_view->setWheelZoom(!settings->value("imageNavigateScroll", true).toBool());
 	{
 		const QSignalBlocker blocker(m_notesButton);
 		m_notesButton->setChecked(settings->value("Extras/showNotes", true).toBool());
 		m_view->setNotesVisible(m_notesButton->isChecked());
 	}
 	m_strip->setImages(m_images);
+	refreshMarks();
 	m_strip->setVisible(m_images.count() > 1 && settings->value("Extras/filmStrip", true).toBool());
 	m_index = -1;
 	refreshSelection();
@@ -297,10 +304,10 @@ void InlineViewer::download(const QSharedPointer<Image> &img, bool now)
 
 	// Already here?
 	QString path = img->savePath(size);
-	if (path.isEmpty() || !QFile::exists(path)) {
+	if (path.isEmpty() || !QFile::exists(path) || path == m_badFile) {
 		path.clear();
 		for (const QString &existing : m_profile->md5Exists(img->md5())) {
-			if (QFile::exists(existing)) {
+			if (QFile::exists(existing) && existing != m_badFile) {
 				path = existing;
 				break;
 			}
@@ -358,7 +365,8 @@ void InlineViewer::display(const QString &path)
 	m_progress->setMaximum(1);
 	m_progress->setValue(0);
 
-	if (m_image->isVideo()) {
+	const bool converted = path.endsWith(QLatin1String(".mp4"), Qt::CaseInsensitive); // a GIF can be a MP4 file now
+	if (m_image->isVideo() || converted) {
 		if (!settings->value("Viewer/useVideoPlayer", true).toBool()) {
 			failed(tr("The video player is switched off in the options. Double click opens the file."));
 			return;
@@ -366,6 +374,19 @@ void InlineViewer::display(const QString &path)
 		if (m_video == nullptr) {
 			m_video = new VideoPlayer(settings, m_stack);
 			m_stack->addWidget(m_video);
+			connect(m_video, &VideoPlayer::failed, this, [this](const QString &file) {
+				if (m_image.isNull() || !isVisible() || m_stack->currentWidget() != m_video) {
+					return;
+				}
+				// Look at the one of the site instead of my own file
+				const QString native = QDir::toNativeSeparators(file);
+				if (native != m_badFile && m_profile->md5Exists(m_image->md5()).contains(native)) {
+					m_badFile = native;
+					download(m_image, true);
+				} else {
+					failed(tr("This video can't be played here."));
+				}
+			});
 		}
 		m_stack->setCurrentWidget(m_video);
 		m_video->load(path);
@@ -499,7 +520,7 @@ void InlineViewer::setOwnWindow(QPushButton **details)
 	m_ownWindow = true;
 	m_separate->hide();
 	m_close->hide();
-	m_panel = addButton("panels", tr("Details and tags (I)"));
+	m_panel = addButton("panels", tr("Details and tags"), "viewer.details");
 	m_panel->setCheckable(true);
 	*details = m_panel;
 	refreshButtons();
@@ -532,7 +553,7 @@ void InlineViewer::refreshSelection()
 	m_select->setVisible(possible);
 	m_select->setIcon(icon69(selected ? "selected" : "select", selected ? uiColors().onAccent : QColor()));
 	m_select->setText(count > 0 ? QString::number(count) : QString());
-	m_select->setToolTip((selected ? tr("Unselect (X)") : tr("Select (X)")) + (count > 0 ? "\n" + tr("%n selected", "", count) : QString()));
+	m_select->setToolTip((selected ? tr("Unselect") : tr("Select")) + (count > 0 ? "\n" + tr("%n selected", "", count) : QString()));
 	if (m_select->property("active").toBool() != selected) {
 		m_select->setProperty("active", selected);
 	}
@@ -548,6 +569,21 @@ void InlineViewer::refreshSelection()
 		}
 	}
 	m_strip->setSelected(marks);
+}
+
+void InlineViewer::refreshMarks()
+{
+	QSet<int> downloaded, liked;
+	Extras69 *extras = Extras69::get(m_profile);
+	for (int i = 0; i < m_images.count(); ++i) {
+		if (extras->wasDownloaded(m_images[i])) {
+			downloaded.insert(i);
+		}
+		if (extras->isLiked(m_images[i])) {
+			liked.insert(i);
+		}
+	}
+	m_strip->setMarks(downloaded, liked);
 }
 
 void InlineViewer::toggleFull()
@@ -648,7 +684,7 @@ void InlineViewer::loadNotes()
 	SiteExtras::notes(img, this, [this, img](bool ok, const QList<SiteNote> &notes) {
 		if (ok && img == m_image && !notes.isEmpty()) {
 			m_view->setNotes(notes, img->size());
-			m_notesButton->setToolTip(tr("%n translation note(s): move the mouse over the boxes (N)", "", notes.count()));
+			m_notesButton->setToolTip(tr("%n translation note(s): move the mouse over the boxes", "", notes.count()));
 		}
 	});
 }
@@ -680,7 +716,7 @@ void InlineViewer::refreshButtons()
 	const bool liked = Extras69::get(m_profile)->isLiked(m_image);
 	m_like->setIcon(liked ? icon69("heartFull", QColor("#ff5b7f")) : icon69("heart"));
 	m_save->setIcon(m_saved ? icon69("check", QColor("#3fbf73")) : icon69("download"));
-	m_save->setToolTip(m_saved ? tr("Downloaded") : tr("Download (S)"));
+	m_save->setToolTip(m_saved ? tr("Downloaded") : tr("Download"));
 	m_browser->setEnabled(!m_image->pageUrl().isEmpty());
 	m_notesButton->setVisible(SiteExtras::hasNotes(m_image->parentSite()));
 
@@ -761,49 +797,124 @@ bool InlineViewer::eventFilter(QObject *object, QEvent *event)
 	return QWidget::eventFilter(object, event);
 }
 
-void InlineViewer::keyPressEvent(QKeyEvent *event)
+// Only the picture itself, not the buttons and the small pictures around it
+bool InlineViewer::isPicture(const QWidget *widget) const
 {
-	switch (event->key())
-	{
-		case Qt::Key_Right:
-		case Qt::Key_PageDown:
-			next();
-			break;
-		case Qt::Key_Left:
-		case Qt::Key_PageUp:
-			previous();
-			break;
-		case Qt::Key_Home: show(0); break;
-		case Qt::Key_End: show(m_images.count() - 1); break;
-		case Qt::Key_Escape:
-			if (m_full) {
-				toggleFull();
-			} else {
-				closeViewer();
-			}
-			break;
-		case Qt::Key_Space: toggleSlideshow(); break;
-		case Qt::Key_F:
-		case Qt::Key_F11: toggleFull(); break;
-		case Qt::Key_L: toggleLike(); break;
-		case Qt::Key_S: save(); break;
-		case Qt::Key_N: m_notesButton->toggle(); break;
-		case Qt::Key_X: toggleSelected(); break;
-		case Qt::Key_W: openSeparate(); break;
-		case Qt::Key_I:
-			if (m_panel != nullptr) {
-				m_panel->toggle();
-			}
-			break;
-		case Qt::Key_B: QDesktopServices::openUrl(m_image->pageUrl()); break;
-		case Qt::Key_Plus:
-		case Qt::Key_Equal: m_view->zoomBy(1.25); break;
-		case Qt::Key_Minus: m_view->zoomBy(0.8); break;
-		case Qt::Key_0: m_view->fit(); break;
-		case Qt::Key_1: m_view->actualSize(); break;
-		default: QWidget::keyPressEvent(event); return;
+	return widget != nullptr && (widget == m_stack || m_stack->isAncestorOf(widget)) && qobject_cast<const QAbstractButton*>(widget) == nullptr && qobject_cast<const QSlider*>(widget) == nullptr;
+}
+
+QStringList InlineViewer::shortcutAreas(const ShortcutTrigger &trigger)
+{
+	const bool onPicture = trigger.kind == ShortcutTrigger::Wheel || trigger.isPlainButton();
+	return onPicture && !isPicture(trigger.widget) ? QStringList() : QStringList { "viewer" };
+}
+
+bool InlineViewer::canRunShortcut(const QString &id, const ShortcutTrigger &trigger)
+{
+	Q_UNUSED(trigger)
+	if (m_image.isNull()) {
+		return id == QLatin1String("viewer.close");
 	}
-	event->accept();
+	const bool still = m_stack->currentWidget() == m_view;
+	if (id == QLatin1String("viewer.select")) {
+		return m_tab != nullptr;
+	}
+	if (id == QLatin1String("viewer.play")) {
+		return !still;
+	}
+	if (id == QLatin1String("viewer.window")) {
+		return !m_ownWindow;
+	}
+	if (id == QLatin1String("viewer.details")) {
+		return m_panel != nullptr;
+	}
+	if (id.startsWith(QLatin1String("viewer.zoom")) || id.startsWith(QLatin1String("viewer.move")) || id == QLatin1String("viewer.fit") || id == QLatin1String("viewer.actual")) {
+		return still;
+	}
+	return true;
+}
+
+void InlineViewer::runShortcut(const QString &shortcut, const ShortcutTrigger &trigger)
+{
+	const QString id = shortcut.section('.', 1);
+	const bool wheel = trigger.kind == ShortcutTrigger::Wheel;
+	const QPointF center = trigger.kind == ShortcutTrigger::Key ? QPointF() : QPointF(m_view->mapFromGlobal(trigger.pos));
+
+	if (id == QLatin1String("next")) {
+		if (wheel) {
+			step(1);
+		} else {
+			next();
+		}
+	} else if (id == QLatin1String("previous")) {
+		if (wheel) {
+			step(-1);
+		} else {
+			previous();
+		}
+	} else if (id == QLatin1String("first")) {
+		show(0);
+	} else if (id == QLatin1String("last")) {
+		show(m_images.count() - 1);
+	} else if (id == QLatin1String("close")) {
+		if (m_full) {
+			toggleFull();
+		} else {
+			closeViewer();
+		}
+	} else if (id == QLatin1String("select")) {
+		toggleSelected();
+	} else if (id == QLatin1String("download")) {
+		save();
+	} else if (id == QLatin1String("saveAs")) {
+		ImageActions::saveAs(m_profile, m_downloadQueue, m_image, this);
+	} else if (id == QLatin1String("saveTo")) {
+		const auto img = m_image;
+		ImageActions::saveTo(m_profile, m_downloadQueue, img, ImageActions::askFolder(m_profile, this));
+	} else if (id == QLatin1String("like")) {
+		toggleLike();
+	} else if (id == QLatin1String("queue")) {
+		emit queueRequested(m_image);
+	} else if (id == QLatin1String("menu")) {
+		const bool over = rect().contains(mapFromGlobal(QCursor::pos()));
+		emit contextMenu(m_image, over ? QCursor::pos() : m_stack->mapToGlobal(m_stack->rect().center()));
+	} else if (id == QLatin1String("window")) {
+		openSeparate();
+	} else if (id == QLatin1String("full")) {
+		toggleFull();
+	} else if (id == QLatin1String("slideshow")) {
+		toggleSlideshow();
+	} else if (id == QLatin1String("play")) {
+		if (m_video != nullptr && m_stack->currentWidget() == m_video) {
+			m_video->playPause();
+		} else if (m_gif != nullptr && m_stack->currentWidget() == m_gif) {
+			m_gif->playPause();
+		}
+	} else if (id == QLatin1String("notes")) {
+		m_notesButton->toggle();
+	} else if (id == QLatin1String("details")) {
+		m_panel->toggle();
+	} else if (id == QLatin1String("zoomIn")) {
+		m_view->zoomBy(wheel ? qPow(1.0018, qAbs(trigger.angle)) : 1.25, center);
+	} else if (id == QLatin1String("zoomOut")) {
+		m_view->zoomBy(wheel ? qPow(1.0018, -qAbs(trigger.angle)) : 0.8, center);
+	} else if (id == QLatin1String("zoomToggle")) {
+		m_view->toggleZoom(center);
+	} else if (id == QLatin1String("fit")) {
+		m_view->fit();
+	} else if (id == QLatin1String("actual")) {
+		m_view->actualSize();
+	} else if (id == QLatin1String("moveLeft")) {
+		m_view->moveBy(QPointF(80, 0));
+	} else if (id == QLatin1String("moveRight")) {
+		m_view->moveBy(QPointF(-80, 0));
+	} else if (id == QLatin1String("moveUp")) {
+		m_view->moveBy(QPointF(0, 80));
+	} else if (id == QLatin1String("moveDown")) {
+		m_view->moveBy(QPointF(0, -80));
+	} else {
+		ImageActions::quick(id, m_image, m_profile, m_stack);
+	}
 }
 
 void InlineViewer::resizeEvent(QResizeEvent *event)
@@ -822,7 +933,7 @@ void InlineViewer::mouseMoveEvent(QMouseEvent *event)
 void InlineViewer::contextMenuEvent(QContextMenuEvent *event)
 {
 	if (!m_image.isNull()) {
-		emit contextMenu(m_image);
+		emit contextMenu(m_image, event->globalPos());
 	}
 	event->accept();
 }

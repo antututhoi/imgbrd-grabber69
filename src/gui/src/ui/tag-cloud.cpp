@@ -140,6 +140,16 @@ int TagCloud::heightForWidth(int width) const
 }
 QSize TagCloud::sizeHint() const
 { return { 220, heightForWidth(qMax(120, width())) }; }
+QList<QRect> TagCloud::chipRects() const
+{
+	QList<QRect> rects;
+	for (const Group &group : m_groups) {
+		for (const Chip &chip : group.chips) {
+			rects.append(chip.rect);
+		}
+	}
+	return rects;
+}
 QSize TagCloud::minimumSizeHint() const
 { return { 100, 20 }; }
 

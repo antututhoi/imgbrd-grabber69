@@ -15,6 +15,7 @@
 #include "external/exiftool.h"
 #include "external/ffmpeg.h"
 #include "external/image-magick.h"
+#include "external/mp4-converter.h"
 #include "favorite.h"
 #include "filename/filename.h"
 #include "filtering/tag-filter-list.h"
@@ -653,7 +654,7 @@ void Image::parseDetails()
 	m_loadedDetails = true;
 
 	// If we load the details for an ugoira file that we will want to convert later, load the ugoira metadata as well
-	if (extension() == QStringLiteral("zip") && m_settings->value("Save/ConvertUgoira", false).toBool()) {
+	if (extension() == QStringLiteral("zip") && (m_settings->value("Save/ConvertUgoira", false).toBool() || Mp4Converter::isEnabled(m_settings))) {
 		auto *endpoint = m_parentSite->apiEndpoint("ugoira_details");
 		if (endpoint != nullptr) {
 			const QString ugoiraDetailsUrl = endpoint->url(m_identity, 1, 1, {}, m_parentSite).url;
@@ -892,8 +893,21 @@ QString Image::postSaving(const QString &originalPath, Size size, bool addMd5, b
 		commands.after();
 	}
 
+	// 69: everything that moves becomes a MP4 file, the older conversions are for the rest
+	const auto ugoiraFrames = ext == QStringLiteral("zip") ? ugoiraFrameInformation() : QList<QPair<QString, int>>();
+	const bool toMp4 = Mp4Converter::isEnabled(m_settings) && (!ugoiraFrames.isEmpty() || Mp4Converter::isMoving(path));
+	const bool toMp4Later = toMp4 && Mp4Converter::instance()->isBackground();
+	if (toMp4 && !toMp4Later) {
+		const auto result = Mp4Converter::convert({ path, md5(), ugoiraFrames, nullptr }, Mp4Converter::Options::read(m_settings));
+		if (!result.error.isEmpty()) {
+			log(QStringLiteral("[MP4] `%1` stays as it is: %2").arg(path, result.error), Logger::Error);
+		}
+		path = result.path;
+		ext = getExtension(path);
+	}
+
 	// FFmpeg
-	if (ext == QStringLiteral("webm")) {
+	if (!toMp4 && ext == QStringLiteral("webm")) {
 		const bool remux = m_settings->value("Save/FFmpegRemuxWebmToMp4", false).toBool();
 		const bool convert = m_settings->value("Save/FFmpegConvertWebmToMp4", false).toBool();
 		const bool overwrite = m_settings->value("Save/FFmpegConvertOverwrite", true).toBool();
@@ -911,7 +925,7 @@ QString Image::postSaving(const QString &originalPath, Size size, bool addMd5, b
 
 	// Image conversion
 	const QString targetImgExt = m_settings->value("Save/ImageConversion/" + ext.toUpper() + "/to").toString().toLower();
-	if (!targetImgExt.isEmpty()) {
+	if (!toMp4 && !targetImgExt.isEmpty()) {
 		const QString backend = m_settings->value("Save/ImageConversion/" + ext.toUpper() + "/backend", m_settings->value("Save/ImageConversionBackend", "ImageMagick")).toString();
 		const bool overwrite = m_settings->value("Save/ImageConversionOverwrite", true).toBool();
 		const int timeout = m_settings->value("Save/ConvertUgoiraTimeout", 30000).toInt();
@@ -924,7 +938,7 @@ QString Image::postSaving(const QString &originalPath, Size size, bool addMd5, b
 	}
 
 	// Ugoira conversion
-	if (ext == QStringLiteral("zip") && m_settings->value("Save/ConvertUgoira", false).toBool()) {
+	if (!toMp4 && ext == QStringLiteral("zip") && m_settings->value("Save/ConvertUgoira", false).toBool()) {
 		const QString targetUgoiraExt = m_settings->value("Save/ConvertUgoiraFormat", "gif").toString();
 		const bool deleteOriginal = m_settings->value("Save/ConvertUgoiraDeleteOriginal", false).toBool();
 		const bool overwrite = m_settings->value("Save/ConvertUgoiraOverwrite", true).toBool();
@@ -934,24 +948,24 @@ QString Image::postSaving(const QString &originalPath, Size size, bool addMd5, b
 	}
 
 	// Metadata
+	const QString finalExt = toMp4Later ? QStringLiteral("mp4") : ext;
 	#ifdef WIN_FILE_PROPS
+		QList<QPair<QString, QString>> properties;
 		const QStringList exts = m_settings->value("Save/MetadataPropsysExtensions", "jpg jpeg mp4").toString().split(' ', Qt::SkipEmptyParts);
-		if (exts.isEmpty() || exts.contains(ext)) {
-			const auto metadataPropsys = getMetadataPropsys(m_settings);
-			if (m_settings->value("Save/MetadataPropsysClear", false).toBool()) {
-				clearAllWindowsProperties(path);
-			}
-			for (const auto &pair : metadataPropsys) {
+		const bool useProperties = exts.isEmpty() || exts.contains(finalExt);
+		const bool clearProperties = m_settings->value("Save/MetadataPropsysClear", false).toBool();
+		if (useProperties) {
+			for (const auto &pair : getMetadataPropsys(m_settings)) {
 				const QStringList values = Filename(pair.second).path(*this, m_profile, "", 0, Filename::Complex);
 				if (!values.isEmpty()) {
-					setWindowsProperty(path, pair.first, values.first());
+					properties.append({ pair.first, values.first() });
 				}
 			}
 		}
 	#endif
+	QMap<QString, QString> metadata;
 	const QStringList exiftoolExts = m_settings->value("Save/MetadataExiftoolExtensions", "jpg jpeg png gif mp4").toString().split(' ', Qt::SkipEmptyParts);
-	if (exiftoolExts.isEmpty() || exiftoolExts.contains(ext)) {
-		QMap<QString, QString> metadata;
+	if (exiftoolExts.isEmpty() || exiftoolExts.contains(finalExt)) {
 		const auto metadataExiftool = getMetadataExiftool(m_settings);
 		for (const auto &pair : metadataExiftool) {
 			const QStringList values = Filename(pair.second).path(*this, m_profile, "", 0, Filename::Complex);
@@ -959,7 +973,17 @@ QString Image::postSaving(const QString &originalPath, Size size, bool addMd5, b
 				metadata.insert(pair.first, values.first());
 			}
 		}
-
+	}
+	Profile *profile = m_profile;
+	const auto writeMetadata = [=](const QString &file) {
+		#ifdef WIN_FILE_PROPS
+			if (useProperties && clearProperties) {
+				clearAllWindowsProperties(file);
+			}
+			for (const auto &pair : properties) {
+				setWindowsProperty(file, pair.first, pair.second);
+			}
+		#endif
 		if (!metadata.isEmpty()) {
 			static const QMap<QString, Exiftool::SidecarFile> sidecarFileMapping {
 				{"no", Exiftool::SidecarFile::No},
@@ -967,17 +991,21 @@ QString Image::postSaving(const QString &originalPath, Size size, bool addMd5, b
 				{"both", Exiftool::SidecarFile::Both},
 				{"only", Exiftool::SidecarFile::Only},
 			};
-			Exiftool &exiftool = m_profile->getExiftool();
+			QSettings *settings = profile->getSettings();
+			Exiftool &exiftool = profile->getExiftool();
 			exiftool.start();
 			exiftool.setMetadata(
-				path,
+				file,
 				metadata,
-				m_settings->value("Save/MetadataExiftoolClear", false).toBool(),
-				m_settings->value("Save/MetadataExiftoolKeepColorProfile", true).toBool(),
-				sidecarFileMapping.value(m_settings->value("Save/MetadataExiftoolSidecar", "on_error").toString(), Exiftool::SidecarFile::OnError),
-				m_settings->value("Save/MetadataExiftoolSidecarNoExtension", false).toBool()
+				settings->value("Save/MetadataExiftoolClear", false).toBool(),
+				settings->value("Save/MetadataExiftoolKeepColorProfile", true).toBool(),
+				sidecarFileMapping.value(settings->value("Save/MetadataExiftoolSidecar", "on_error").toString(), Exiftool::SidecarFile::OnError),
+				settings->value("Save/MetadataExiftoolSidecarNoExtension", false).toBool()
 			);
 		}
+	};
+	if (!toMp4Later) {
+		writeMetadata(path);
 	}
 
 	if (addMd5) {
@@ -985,6 +1013,9 @@ QString Image::postSaving(const QString &originalPath, Size size, bool addMd5, b
 	}
 
 	setSavePath(path, size);
+	if (toMp4Later) {
+		Mp4Converter::instance()->add({ path, addMd5 ? md5() : QString(), ugoiraFrames, writeMetadata });
+	}
 	return path;
 }
 

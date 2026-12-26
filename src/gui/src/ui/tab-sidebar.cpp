@@ -18,6 +18,7 @@
 #include <QTimer>
 #include <QVBoxLayout>
 #include <algorithm>
+#include "shortcuts/shortcuts.h"
 #include "tabs/favorites-tab.h"
 #include "tabs/search-tab.h"
 #include "ui/ui-colors.h"
@@ -135,7 +136,8 @@ TabSidebar::TabSidebar(QTabWidget *tabs, QWidget *parent)
 	auto *add = new QPushButton(icon69("plus"), QString(), this);
 	add->setObjectName("sidebarAdd");
 	add->setToolTip(tr("New tab"));
-	add->setFocusPolicy(Qt::NoFocus);
+	add->setFocusPolicy(Qt::TabFocus);
+	Shortcuts::bind(add, "newTab");
 	connect(add, &QPushButton::clicked, this, &TabSidebar::newTab);
 	header->addWidget(title);
 	header->addWidget(m_count);
@@ -143,7 +145,7 @@ TabSidebar::TabSidebar(QTabWidget *tabs, QWidget *parent)
 	auto *more = new QPushButton(icon69("sort"), QString(), this);
 	more->setObjectName("sidebarMore");
 	more->setToolTip(tr("Sort and manage tabs"));
-	more->setFocusPolicy(Qt::NoFocus);
+	more->setFocusPolicy(Qt::TabFocus);
 	connect(more, &QPushButton::clicked, this, [this, more]() {
 		QMenu menu(this);
 		menu.addAction(menuIcon69("all"), tr("Tab manager..."), this, &TabSidebar::manage);
@@ -179,13 +181,20 @@ TabSidebar::TabSidebar(QTabWidget *tabs, QWidget *parent)
 	m_list->setDragDropMode(QAbstractItemView::InternalMove);
 	m_list->setDefaultDropAction(Qt::MoveAction);
 	m_list->setUniformItemSizes(true);
-	m_list->setFocusPolicy(Qt::NoFocus);
+	m_list->setFocusPolicy(Qt::TabFocus);
 	m_list->viewport()->installEventFilter(this);
 	layout->addWidget(m_list, 1);
 
 	connect(m_list, &QListWidget::itemPressed, this, [this](QListWidgetItem *item) {
 		SearchTab *tab = tabOf(item);
-		if (tab != nullptr && QGuiApplication::mouseButtons().testFlag(Qt::LeftButton)) {
+		// Not for the middle and right buttons; without a button it comes from the keyboard
+		if (tab != nullptr && !(QGuiApplication::mouseButtons() & (Qt::RightButton | Qt::MiddleButton))) {
+			m_tabs->setCurrentWidget(tab);
+		}
+	});
+	connect(m_list, &QListWidget::itemActivated, this, [this](QListWidgetItem *item) {
+		SearchTab *tab = tabOf(item);
+		if (tab != nullptr) {
 			m_tabs->setCurrentWidget(tab);
 		}
 	});

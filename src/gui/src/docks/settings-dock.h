@@ -29,9 +29,14 @@ class SettingsDock : public Dock
 
 	public slots:
 		void reset();
+		void chooseFolder();
+		void setFolder(const QString &folder); // 69: from the folder tree
+		void focusFolder();
+
+	signals:
+		void folderChanged(const QString &folder);
 
 	protected slots:
-		void chooseFolder();
 		void save();
 		void saveSettings();
 		void updateCompleters();

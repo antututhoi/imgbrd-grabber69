@@ -45,6 +45,10 @@ class Extras69 : public QObject
 		void rememberTypes(const QList<Tag> &tags); // artist, character... many sites only give them for a whole page
 		TagType typeOf(const Tag &tag) const;
 
+		// Pictures which were downloaded, also when the file was moved or deleted later
+		bool wasDownloaded(const QSharedPointer<Image> &img) const;
+		void addDownloaded(const QSharedPointer<Image> &img);
+
 		// Searches
 		const QList<Search> &searches() const;
 		void addSearch(const QString &tags, const QStringList &sites);
@@ -61,6 +65,7 @@ class Extras69 : public QObject
 	signals:
 		void tagsChanged();
 		void searchesChanged();
+		void downloaded(const QSharedPointer<Image> &img);
 		void likedChanged(const QSharedPointer<Image> &img, bool liked);
 
 	private:
@@ -81,6 +86,7 @@ class Extras69 : public QObject
 		QList<QSharedPointer<Image>> m_liked;
 		QList<QByteArray> m_likedUnknown; // pictures of sites which are not installed now: kept as they are
 		QSet<QString> m_likedKeys;
+		QSet<QString> m_downloaded;
 };
 
 #endif // EXTRAS69_H

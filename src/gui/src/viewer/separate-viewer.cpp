@@ -68,6 +68,13 @@ InlineViewer *SeparateViewer::viewer() const
 DetailsPanel *SeparateViewer::details() const
 { return m_details; }
 
+QStringList SeparateViewer::shortcutAreas(const ShortcutTrigger &trigger)
+{ return m_viewer->shortcutAreas(trigger); }
+bool SeparateViewer::canRunShortcut(const QString &id, const ShortcutTrigger &trigger)
+{ return m_viewer->canRunShortcut(id, trigger); }
+void SeparateViewer::runShortcut(const QString &id, const ShortcutTrigger &trigger)
+{ m_viewer->runShortcut(id, trigger); }
+
 void SeparateViewer::open(const QList<QSharedPointer<Image>> &images, const QSharedPointer<Image> &image, SearchTab *tab)
 {
 	show();

@@ -24,6 +24,7 @@ class WallTile : public QWidget
 		void setMark(const QColor &color);
 		void setSaved(bool saved);
 		bool isSaved() const;
+		void setWasSaved(bool was); // downloaded one day, but the file is somewhere else now
 		void setLiked(bool liked);
 		void setMarked(const QStringList &tags);
 		void setFrame(const QPixmap &frame); // moving picture, on top of the normal one
@@ -35,7 +36,13 @@ class WallTile : public QWidget
 		void setUnavailable(const QStringList &buttons); // buttons which make no sense for this picture
 		void setSelectable(bool selectable);
 		void setPlain(bool plain); // no buttons at all, the check stays visible
+		void setCurrent(bool current); // frame of the keyboard
 		static void setTooltipsEnabled(bool enabled);
+		static void setWhole(bool whole); // the whole picture, else it fills the tile
+		static void setMarks(int style, const QColor &saved, const QColor &liked); // for downloaded and liked pictures, see below
+		enum MarkStyle { FrameAndSign, SignOnly, FrameAndDark };
+		static QColor savedColor();
+		static QColor likedColor();
 		static void setButtons(const QStringList &buttons, bool check); // from the corner to the left, for every picture
 
 	signals:
@@ -51,6 +58,7 @@ class WallTile : public QWidget
 		bool event(QEvent *event) override;
 		void enterEvent(QEnterEvent *event) override;
 		void leaveEvent(QEvent *event) override;
+		void keyPressEvent(QKeyEvent *event) override;
 		void mouseMoveEvent(QMouseEvent *event) override;
 		void mousePressEvent(QMouseEvent *event) override;
 		void mouseReleaseEvent(QMouseEvent *event) override;
@@ -68,10 +76,12 @@ class WallTile : public QWidget
 		QPixmap m_cache;
 		QPixmap m_frame;
 		QSize m_cacheSize;
+		bool m_cacheWhole = false;
 		QString m_badge, m_counter, m_caption, m_title;
 		QColor m_mark;
 		bool m_error = false;
 		bool m_saved = false;
+		bool m_wasSaved = false;
 		bool m_liked = false;
 		bool m_marked = false;
 		bool m_checked = false;
@@ -79,6 +89,7 @@ class WallTile : public QWidget
 		bool m_invertToggle = false;
 		bool m_hover = false;
 		bool m_plain = false;
+		bool m_current = false;
 		bool m_selectable = true;
 		QStringList m_unavailable;
 		int m_askedWidth = 0;
@@ -86,7 +97,9 @@ class WallTile : public QWidget
 		qint64 m_progressMax = 0;
 		int m_zone = None;
 		int m_pressed = None;
-		static bool s_tooltips, s_check;
+		static bool s_tooltips, s_check, s_whole;
+		static int s_marks;
+		static QColor s_savedColor, s_likedColor;
 		static QStringList s_buttons;
 };
 

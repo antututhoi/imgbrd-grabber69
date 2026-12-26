@@ -19,6 +19,7 @@ class FixedSizeGridLayout : public QLayout
 		~FixedSizeGridLayout() override;
 
 		void setFixedWidth(int width);
+		void setWallShape(double ratio); // 69: height / width of every picture, 0 = its own shape
 		void setWall(int tileWidth); // 69: picture wall (columns without gaps); 0 = normal grid
 
 		void addItem(QLayoutItem *item) override;
@@ -47,6 +48,7 @@ class FixedSizeGridLayout : public QLayout
 		int m_vSpace;
 		int m_fixedWidth;
 		int m_wall = 0;
+		double m_wallShape = 0;
 		QList<QLayoutItem*> m_items;
 };
 

@@ -3,20 +3,22 @@
 #include <QCompleter>
 #include <QDesktopServices>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QFileDialog>
+#include <QFutureWatcher>
 #include <QMessageBox>
 #include <QMimeData>
 #include <QNetworkProxy>
 #include <QRandomGenerator>
-#include <QShortcut>
 #include <QToolBar>
 #include <QStringList>
 #if (QT_VERSION >= QT_VERSION_CHECK(5, 4, 0))
 	#include <QSysInfo>
 #endif
 #include <QTimer>
+#include <QtConcurrent>
 #include <algorithm>
 #if defined(Q_OS_WIN)
 	#include <cfloat>
@@ -29,6 +31,7 @@
 #include "analytics.h"
 #include "danbooru-downloader-importer.h"
 #include "docks/favorites-dock.h"
+#include "docks/folder-panel.h"
 #include "docks/keep-for-later-dock.h"
 #include "docks/settings-dock.h"
 #include "docks/tags-dock.h"
@@ -36,6 +39,7 @@
 #include "downloader/download-query-group.h"
 #include "downloader/download-query-image.h"
 #include "downloader/download-queue.h"
+#include "external/mp4-converter.h"
 #include "filename/filename.h"
 #include "functions.h"
 #include "helpers.h"
@@ -77,6 +81,7 @@
 #include "ui/tab-selector.h"
 #include "ui/tab-sidebar.h"
 #include "ui/ui-colors.h"
+#include "ui/wall-cursor.h"
 #include "ui/wall-tile.h"
 #include "utils/blacklist-fix/blacklist-fix-1.h"
 #include "utils/empty-dirs-fix/empty-dirs-fix-1.h"
@@ -106,6 +111,7 @@ void MainWindow::init(const QStringList &args, const QMap<QString, QString> &par
 	ui->setupUi(this);
 	setMenuIcons();
 	WallTile::setButtons(ImageActions::shownButtons(m_settings), m_settings->value("Interface/tileCheck", true).toBool());
+	WallTile::setMarks(m_settings->value("Interface/markStyle", 0).toInt(), QColor(m_settings->value("Interface/markDownloaded", "#35b8ff").toString()), QColor(m_settings->value("Interface/markLiked", "#ff5b7f").toString()));
 
 	if (m_settings->value("Log/show", true).toBool()) {
 		m_logTab = new LogTab(this);
@@ -211,21 +217,7 @@ void MainWindow::init(const QStringList &args, const QMap<QString, QString> &par
 		m_trayIcon = nullptr;
 	}
 
-	m_settings->beginGroup("Main/Shortcuts");
-		ui->actionClosetab->setShortcut(getKeySequence(m_settings, "keyCloseTab", Qt::CTRL | Qt::Key_W));
-
-		auto *actionFocusSearch = new QShortcut(getKeySequence(m_settings, "keyFocusSearch", Qt::CTRL | Qt::Key_L), this);
-			connect(actionFocusSearch, &QShortcut::activated, this, &MainWindow::focusSearch);
-
-		auto *actionPrevTab = new QShortcut(getKeySequence(m_settings, "keyPrevTab", Qt::CTRL | Qt::Key_PageDown), this);
-			connect(actionPrevTab, &QShortcut::activated, this, &MainWindow::tabPrev);
-		auto *actionNextTab = new QShortcut(getKeySequence(m_settings, "keyNextTab", Qt::CTRL | Qt::Key_PageUp), this);
-			connect(actionNextTab, &QShortcut::activated, this, &MainWindow::tabNext);
-
-		ui->actionAddtab->setShortcut(getKeySequence(m_settings, "keyNewTab", QKeySequence::AddTab, Qt::CTRL | Qt::Key_T));
-		ui->actionQuit->setShortcut(getKeySequence(m_settings, "keyQuit", QKeySequence::Quit, Qt::CTRL | Qt::Key_Q));
-		ui->actionFolder->setShortcut(getKeySequence(m_settings, "keyBrowseSave", QKeySequence::Open, Qt::CTRL | Qt::Key_O));
-	m_settings->endGroup();
+	Shortcuts::instance()->init(m_settings);
 
 	connect(ui->actionQuit, &QAction::triggered, this, &QMainWindow::close);
 	connect(ui->actionAboutQt, &QAction::triggered, qApp, &QApplication::aboutQt);
@@ -304,6 +296,7 @@ void MainWindow::init(const QStringList &args, const QMap<QString, QString> &par
 	}
 	ui->menuView->addSeparator();
 	ui->menuView->addAction(actionClassic);
+	setupShortcuts();
 
 	// Download queue
 	const int maxConcurrency = qMax(1, qMin(m_settings->value("Save/simultaneous").toInt(), 10));
@@ -332,6 +325,10 @@ void MainWindow::init(const QStringList &args, const QMap<QString, QString> &par
 	connect(m_downloadsTab, &QWidget::windowTitleChanged, this, &MainWindow::tabTitleChanged);
 	connect(m_monitorsTab, &MonitorsTab::batchAddGroup, m_downloadsTab, &DownloadsTab::batchAddGroup);
 	ui->tabWidget->setCurrentIndex(0);
+
+	// 69: conversions to MP4, also those which were not finished the last time
+	Mp4Converter::instance()->setBackground(m_profile);
+	connect(ui->menuOutils->addAction(menuIcon69("play"), tr("Convert a folder to MP4...")), &QAction::triggered, this, &MainWindow::convertFolder);
 
 	// "File" actions to load/save downloads list
 	connect(ui->actionSaveDownloadsList, &QAction::triggered, m_downloadsTab, &DownloadsTab::saveFile);
@@ -529,38 +526,47 @@ void MainWindow::setupWorkspace()
 		updateWorkspacePage();
 	};
 	m_railSearch = m_rail->addButton("search", tr("Search"), true);
+	Shortcuts::bind(m_railSearch, "pageSearch");
 	connect(m_railSearch, &RailButton::clicked, this, &MainWindow::goToSearch);
 	m_railFavorites = m_rail->addButton("star", tr("Favorites"), true);
+	Shortcuts::bind(m_railFavorites, "pageFavorites");
 	connect(m_railFavorites, &RailButton::clicked, this, [this, showPage]() { showPage(m_favoritesTab); });
 	m_railLiked = m_rail->addButton("heart", tr("Liked"), true);
+	Shortcuts::bind(m_railLiked, "pageLiked");
 	connect(m_railLiked, &RailButton::clicked, this, [this, showPage]() { showPage(m_likedTab); });
 	m_railDownloads = m_rail->addButton("download", tr("Downloads"), true);
+	Shortcuts::bind(m_railDownloads, "pageDownloads");
 	connect(m_railDownloads, &RailButton::clicked, this, [this, showPage]() { showPage(m_downloadsTab); });
 	m_railMonitors = m_rail->addButton("bell", tr("Monitors"), true);
+	Shortcuts::bind(m_railMonitors, "pageMonitors");
 	connect(m_railMonitors, &RailButton::clicked, this, [this, showPage]() { showPage(m_monitorsTab); });
 	if (m_logTab != nullptr) {
 		m_railLog = m_rail->addButton("log", tr("Log"), true);
+		Shortcuts::bind(m_railLog, "pageLog");
 		connect(m_railLog, &RailButton::clicked, this, [this, showPage]() { showPage(m_logTab); });
 	}
 	m_rail->addStretch();
 	auto *railFolder = m_rail->addButton("folder", tr("Folder"), false);
 	railFolder->setToolTip(tr("Open destination folder"));
+	Shortcuts::bind(railFolder, "openFolder");
 	connect(railFolder, &RailButton::clicked, this, &MainWindow::saveFolder);
 	auto *railPanels = m_rail->addButton("panels", tr("Panels"), false);
 	railPanels->setToolTip(tr("Show or hide panels"));
 	connect(railPanels, &RailButton::clicked, this, [this, railPanels]() {
 		QMenu menu(this);
-		for (QDockWidget *dock : { m_tabsDock, m_detailsDock, ui->dockOptions, ui->dock_favorites, ui->dock_kfl, ui->dock_wiki, ui->dock_internet }) {
+		for (QDockWidget *dock : { m_tabsDock, m_detailsDock, ui->dockOptions, m_foldersDock, ui->dock_favorites, ui->dock_kfl, ui->dock_wiki, ui->dock_internet }) {
 			menu.addAction(dock->toggleViewAction());
 		}
 		menu.exec(railPanels->mapToGlobal(QPoint(railPanels->width(), railPanels->height() - menu.sizeHint().height())));
 		railPanels->clearHover();
 	});
 	m_railLock = m_rail->addButton("lock", tr("Lock"), false);
+	Shortcuts::bind(m_railLock, "lock");
 	m_railLock->setToolTip(tr("Hide the window behind the password"));
 	m_railLock->setVisible(LockScreen::hasPassword(m_settings));
 	connect(m_railLock, &RailButton::clicked, this, [this]() { m_lock->lock(); });
 	auto *railOptions = m_rail->addButton("gear", tr("Options"), false);
+	Shortcuts::bind(railOptions, "options");
 	connect(railOptions, &RailButton::clicked, this, &MainWindow::options);
 
 	// Panels
@@ -635,9 +641,18 @@ void MainWindow::setupWorkspace()
 	ui->menuView->insertAction(before, m_tabsDock->toggleViewAction());
 	ui->menuView->insertAction(before, m_detailsDock->toggleViewAction());
 
+	// The folder tree is new: the first time it takes its place after everything else is where the user wants it
+	const bool foldersKnown = m_settings->value("Interface/folders69", false).toBool();
+	if (foldersKnown) {
+		setupFolders();
+	}
 	if (!restoreState(m_settings->value("state69").toByteArray(), 69)) {
 		resizeDocks({ m_tabsDock, m_detailsDock }, { 235, 285 }, Qt::Horizontal);
 		resizeDocks({ m_tabsDock, ui->dockOptions }, { 600, 130 }, Qt::Vertical);
+	}
+	if (!foldersKnown) {
+		setupFolders();
+		m_settings->setValue("Interface/folders69", true);
 	}
 
 	// Opened by hand in a small window: keep it
@@ -652,6 +667,45 @@ void MainWindow::setupWorkspace()
 	});
 	ui->tabWidget->setMinimumWidth(400);
 	updateWorkspacePage();
+}
+
+// Tree of the folders of the computer, next to the destination
+void MainWindow::setupFolders()
+{
+	m_folders = new FolderPanel(m_settings, this);
+	m_foldersDock = new QDockWidget(tr("Folders"), this);
+	m_foldersDock->setObjectName("dockFolders69");
+	m_foldersDock->setTitleBarWidget(m_folders->header());
+	m_foldersDock->setWidget(m_folders);
+
+	const Qt::DockWidgetArea area = dockWidgetArea(ui->dockOptions);
+	if (area == Qt::BottomDockWidgetArea || area == Qt::TopDockWidgetArea) {
+		// On the left side of the destination
+		addDockWidget(area, m_foldersDock);
+		splitDockWidget(m_foldersDock, ui->dockOptions, Qt::Horizontal);
+		resizeDocks({ m_foldersDock, ui->dockOptions }, { 320, 700 }, Qt::Horizontal);
+		resizeDocks({ m_foldersDock }, { 210 }, Qt::Vertical);
+	} else {
+		// In a column there is only room above it
+		addDockWidget(area == Qt::NoDockWidgetArea ? Qt::LeftDockWidgetArea : area, m_foldersDock);
+		if (area != Qt::NoDockWidgetArea) {
+			splitDockWidget(m_foldersDock, ui->dockOptions, Qt::Vertical);
+		}
+		resizeDocks({ m_tabsDock, m_foldersDock, ui->dockOptions }, { 360, 260, 120 }, Qt::Vertical);
+	}
+
+	connect(m_folders, &FolderPanel::closeAsked, m_foldersDock, &QDockWidget::hide);
+	connect(m_folders, &FolderPanel::folderChosen, m_settingsDock, &SettingsDock::setFolder);
+	connect(m_settingsDock, &SettingsDock::folderChanged, m_folders, &FolderPanel::setCurrent);
+	m_folders->setCurrent(m_settings->value("Save/path").toString());
+	QAction *next = nullptr;
+	const QList<QAction*> actions = ui->menuView->actions();
+	for (int i = 0; i + 1 < actions.count(); ++i) {
+		if (actions[i] == ui->dockOptions->toggleViewAction()) {
+			next = actions[i + 1];
+		}
+	}
+	ui->menuView->insertAction(next, m_foldersDock->toggleViewAction());
 }
 
 // The details are only useful with pictures
@@ -789,9 +843,17 @@ void MainWindow::openViewer(const QList<QSharedPointer<Image>> &images, const QS
 		m_viewer = new InlineViewer(m_profile, m_downloadQueue, ui->centralwidget);
 		connect(m_viewer, &InlineViewer::imageChanged, m_details, &DetailsPanel::lockImage);
 		connect(m_viewer, &InlineViewer::closed, m_details, &DetailsPanel::unlockImage);
+		connect(m_viewer, &InlineViewer::closed, this, [this]() {
+			// Back on the wall at the last picture
+			if (currentWall() != nullptr && m_viewer->image() != nullptr) {
+				currentWall()->focus();
+				currentWall()->showImage(m_viewer->image().data(), Shortcuts::instance()->lastInputWasKeyboard());
+			}
+		});
+		connect(m_viewer, &InlineViewer::queueRequested, this, &MainWindow::addToDownloads);
 		connect(m_viewer, &InlineViewer::separateWindow, this, &MainWindow::openWindow);
-		connect(m_viewer, &InlineViewer::contextMenu, this, [this](const QSharedPointer<Image> &img) {
-			imageMenu(img, m_viewer->images(), m_viewer->tab(), m_viewer)->popup(QCursor::pos());
+		connect(m_viewer, &InlineViewer::contextMenu, this, [this](const QSharedPointer<Image> &img, const QPoint &pos) {
+			imageMenu(img, m_viewer->images(), m_viewer->tab(), m_viewer)->popup(pos);
 		});
 	}
 	if (m_viewer->isFull()) {
@@ -836,9 +898,10 @@ void MainWindow::openWindow(const QList<QSharedPointer<Image>> &images, const QS
 			raise();
 			activateWindow();
 		});
-		connect(window->viewer(), &InlineViewer::contextMenu, this, [this, window](const QSharedPointer<Image> &img) {
-			imageMenu(img, window->viewer()->images(), window->viewer()->tab(), window)->popup(QCursor::pos());
+		connect(window->viewer(), &InlineViewer::contextMenu, this, [this, window](const QSharedPointer<Image> &img, const QPoint &pos) {
+			imageMenu(img, window->viewer()->images(), window->viewer()->tab(), window)->popup(pos);
 		});
+		connect(window->viewer(), &InlineViewer::queueRequested, this, &MainWindow::addToDownloads);
 		m_lastWindow = window;
 	}
 	window->open(images, image, tab);
@@ -1324,6 +1387,8 @@ void MainWindow::closeEvent(QCloseEvent *event)
 	Analytics::getInstance().endSession();
 	Analytics::getInstance().startSending();
 
+	Mp4Converter::instance()->stop();
+
 	log(QStringLiteral("Saving..."), Logger::Debug);
 		saveSession();
 		m_settings->setValue("crashed", false);
@@ -1363,6 +1428,45 @@ void MainWindow::options()
 	DONE();
 }
 
+// GIF, WebM and others which are already on the disk
+void MainWindow::convertFolder()
+{
+	const QString folder = QFileDialog::getExistingDirectory(this, tr("Convert a folder to MP4"), m_settings->value("Save/path").toString());
+	if (folder.isEmpty()) {
+		return;
+	}
+	auto *watcher = new QFutureWatcher<QStringList>(this);
+	connect(watcher, &QFutureWatcher<QStringList>::finished, this, [this, watcher]() {
+		watcher->deleteLater();
+		QApplication::restoreOverrideCursor();
+		const QStringList files = watcher->result();
+		if (files.isEmpty()) {
+			QMessageBox::information(this, tr("Convert to MP4"), tr("There are no GIF, animated pictures or videos to convert in this folder."));
+			return;
+		}
+		const bool keep = m_settings->value("Save/Mp4/keepOriginal", false).toBool();
+		const QString question = tr("Convert %n file(s) to MP4, also in the folders inside?", "", files.count()) + "\n\n" + (keep ? tr("The original files stay there.") : tr("Each original file is deleted when its MP4 file is ready. This can be changed in Options > Save > Format conversion."));
+		if (QMessageBox::question(this, tr("Convert to MP4"), question, QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes) {
+			for (const QString &file : files) {
+				Mp4Converter::instance()->add({ file, QString(), {}, nullptr });
+			}
+			ui->tabWidget->setCurrentWidget(m_downloadsTab);
+		}
+	});
+	QApplication::setOverrideCursor(Qt::BusyCursor);
+	watcher->setFuture(QtConcurrent::run([folder]() {
+		QStringList files;
+		QDirIterator it(folder, { "*.gif", "*.webp", "*.png", "*.apng", "*.avif", "*.webm", "*.mkv", "*.avi", "*.mov", "*.m4v", "*.flv", "*.wmv", "*.mpg", "*.mpeg", "*.ts", "*.3gp", "*.ogv" }, QDir::Files, QDirIterator::Subdirectories);
+		while (it.hasNext()) {
+			const QString file = it.next();
+			if (Mp4Converter::isMoving(file)) {
+				files.append(QDir::toNativeSeparators(file));
+			}
+		}
+		return files;
+	}));
+}
+
 void MainWindow::saveSession()
 {
 	m_downloadsTab->saveLinkList(m_profile->getPath() + "/restore.igl");
@@ -1388,6 +1492,7 @@ void MainWindow::restart()
 void MainWindow::optionsClosed()
 {
 	WallTile::setButtons(ImageActions::shownButtons(m_settings), m_settings->value("Interface/tileCheck", true).toBool());
+	WallTile::setMarks(m_settings->value("Interface/markStyle", 0).toInt(), QColor(m_settings->value("Interface/markDownloaded", "#35b8ff").toString()), QColor(m_settings->value("Interface/markLiked", "#ff5b7f").toString()));
 	for (SearchTab *tab : qAsConst(m_tabs)) {
 		tab->optionsChanged();
 		tab->updateCheckboxes();

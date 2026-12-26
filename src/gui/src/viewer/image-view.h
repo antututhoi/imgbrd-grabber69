@@ -22,21 +22,19 @@ class ImageView : public QWidget
 		void setImage(const QImage &image, bool scaleUp);
 		void setNotes(const QList<SiteNote> &notes, const QSize &fullSize);
 		void setNotesVisible(bool visible);
-		void setWheelZoom(bool zoom);
 		bool isFit() const;
 		void fit();
 		void zoomBy(double factor, QPointF center = QPointF());
 		void actualSize();
+		void toggleZoom(const QPointF &center = QPointF()); // real size (or bigger) and back
+		void moveBy(const QPointF &step);
 
 	signals:
-		void wheelStep(int direction);
 		void zoomChanged(int percent);
-		void middleClicked();
 
 	protected:
 		void paintEvent(QPaintEvent *event) override;
 		void resizeEvent(QResizeEvent *event) override;
-		void wheelEvent(QWheelEvent *event) override;
 		void mousePressEvent(QMouseEvent *event) override;
 		void mouseMoveEvent(QMouseEvent *event) override;
 		void mouseReleaseEvent(QMouseEvent *event) override;
@@ -63,8 +61,6 @@ class ImageView : public QWidget
 		QPointF m_offset;
 		QPointF m_last;
 		bool m_dragging = false;
-		bool m_wheelZoom = false;
-		int m_wheelSum = 0;
 		QTimer *m_refineTimer;
 		QList<SiteNote> m_notes;
 		QSize m_notesSize;

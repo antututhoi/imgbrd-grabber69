@@ -1,5 +1,7 @@
 #include "image-actions.h"
 #include <QApplication>
+#include <QDesktopServices>
+#include <QToolTip>
 #include <QClipboard>
 #include <QDir>
 #include <QEventLoop>
@@ -191,6 +193,42 @@ void ImageActions::copyFile(const QSharedPointer<Image> &img, Profile *profile)
 		data->setUrls({ QUrl::fromLocalFile(file) });
 		QApplication::clipboard()->setMimeData(data);
 	}
+}
+
+
+// These have nothing to see when they are done, so a small text says it
+bool ImageActions::quick(const QString &id, const QSharedPointer<Image> &img, Profile *profile, QWidget *at)
+{
+	auto tell = [at](const QString &text) {
+		if (at != nullptr) {
+			QToolTip::showText(at->mapToGlobal(QPoint(at->width() / 2 - 40, at->height() / 2 - 20)), text, at, QRect(), 1500);
+		}
+	};
+	if (id == QLatin1String("link")) {
+		QApplication::clipboard()->setText(img->pageUrl().toString());
+		tell(QObject::tr("Link copied"));
+	} else if (id == QLatin1String("tags")) {
+		QApplication::clipboard()->setText(img->tagsString().join(' '));
+		tell(QObject::tr("Tags copied"));
+	} else if (id == QLatin1String("browser")) {
+		QDesktopServices::openUrl(img->pageUrl());
+	} else if (id == QLatin1String("copyPicture") || id == QLatin1String("copyFile")) {
+		const bool picture = id == QLatin1String("copyPicture");
+		if (localFile(img, profile).isEmpty()) {
+			tell(QObject::tr("Download it first"));
+		} else if (picture && img->isVideo()) {
+			tell(QObject::tr("A video can only be copied as a file"));
+		} else if (picture) {
+			copyPicture(img, profile);
+			tell(QObject::tr("Picture copied"));
+		} else {
+			copyFile(img, profile);
+			tell(QObject::tr("File copied"));
+		}
+	} else {
+		return false;
+	}
+	return true;
 }
 
 

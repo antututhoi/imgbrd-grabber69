@@ -5,6 +5,7 @@
 #include <QDir>
 #include <QFontMetrics>
 #include <QSettings>
+#include "external/mp4-converter.h"
 #include "extras69.h"
 #include "functions.h"
 #include "helpers.h"
@@ -13,6 +14,7 @@
 #include "models/profile.h"
 #include "reverse-search/reverse-search-engine.h"
 #include "reverse-search/reverse-search-loader.h"
+#include "shortcuts/shortcuts.h"
 #include "tabs/search-tab.h"
 #include "ui/menu-row.h"
 #include "ui/ui-colors.h"
@@ -25,8 +27,13 @@ ImageContextMenu::ImageContextMenu(Profile *profile, DownloadQueue *downloadQueu
 
 	addQuickButtons();
 	if (!m_image->isGallery()) {
-		addAction(menuIcon69("saveAs"), tr("Save as..."), this, [this]() { ImageActions::saveAs(m_profile, m_downloadQueue, m_image, parentWidget(), m_watcher); });
+		addAction(menuIcon69("saveAs"), Shortcuts::instance()->menuText(tr("Save as..."), "wall.saveAs"), this, [this]() { ImageActions::saveAs(m_profile, m_downloadQueue, m_image, parentWidget(), m_watcher); });
 		addFolders();
+	}
+	if (!m_files.isEmpty() && !m_files.first().endsWith(QLatin1String(".mp4"), Qt::CaseInsensitive) && Mp4Converter::isMoving(m_files.first())) {
+		const QString file = m_files.first();
+		const QString md5 = m_image->md5();
+		addAction(menuIcon69("play"), tr("Convert the file to MP4"), this, [file, md5]() { Mp4Converter::instance()->add({ file, md5, {}, nullptr }); });
 	}
 	if (!m_files.isEmpty()) {
 		addAction(menuIcon69("trash"), tr("Delete the downloaded file"), this, [this]() {
@@ -43,12 +50,12 @@ ImageContextMenu::ImageContextMenu(Profile *profile, DownloadQueue *downloadQueu
 	if (m_tab != nullptr && m_tab->selectionCount() > 0) {
 		addSeparator();
 		const QPointer<SearchTab> selection = m_tab;
-		addAction(menuIcon69("download"), tr("Download the %n selected", "", m_tab->selectionCount()), this, [selection]() {
+		addAction(menuIcon69("download"), Shortcuts::instance()->menuText(tr("Download the %n selected", "", m_tab->selectionCount()), "page.downloadSelected"), this, [selection]() {
 			if (selection != nullptr) {
 				selection->contextSaveSelected();
 			}
 		});
-		addAction(menuIcon69("all"), tr("Show the selected pictures..."), this, [selection]() {
+		addAction(menuIcon69("all"), Shortcuts::instance()->menuText(tr("Show the selected pictures..."), "page.showSelection"), this, [selection]() {
 			if (selection != nullptr) {
 				selection->showSelection();
 			}
@@ -63,6 +70,7 @@ void ImageContextMenu::setWatcher(const ImageActions::Watcher &watcher)
 void ImageContextMenu::addQuickButtons()
 {
 	auto *row = new MenuRow(this);
+	auto keys = [](const QString &text, const QString &id) { return Shortcuts::instance()->withKeys(text, id); };
 
 	Profile *profile = m_profile;
 	DownloadQueue *queue = m_downloadQueue;
@@ -70,14 +78,14 @@ void ImageContextMenu::addQuickButtons()
 	const QPointer<SearchTab> tab = m_tab;
 
 	if (m_files.isEmpty()) {
-		row->add("download", tr("Download"), [this, profile, queue, image]() { ImageActions::save(profile, queue, image, m_watcher); });
+		row->add("download", keys(tr("Download"), "wall.download"), [this, profile, queue, image]() { ImageActions::save(profile, queue, image, m_watcher); });
 	} else {
 		row->add("check", tr("Already downloaded: show it in its folder"), [this]() { showInGraphicalShell(m_files.first()); }, QColor("#3fbf73"));
 	}
 	if (!m_image->isGallery()) {
 		Extras69 *extras = Extras69::get(profile);
 		const bool liked = extras->isLiked(image);
-		row->add(liked ? "heartFull" : "heart", liked ? tr("Remove from liked pictures") : tr("Like"), [extras, image, liked, profile, queue, this]() {
+		row->add(liked ? "heartFull" : "heart", keys(liked ? tr("Remove from liked pictures") : tr("Like"), "wall.like"), [extras, image, liked, profile, queue, this]() {
 			extras->setLiked(image, !liked);
 			if (!liked && m_files.isEmpty() && profile->getSettings()->value("Extras/downloadOnLike", false).toBool()) {
 				ImageActions::save(profile, queue, image, m_watcher);
@@ -85,16 +93,16 @@ void ImageContextMenu::addQuickButtons()
 		}, liked ? QColor("#ff5b7f") : QColor());
 		if (tab != nullptr) {
 			const bool selected = tab->isSelected(image);
-			row->add(selected ? "selected" : "select", selected ? tr("Unselect") : tr("Select"), [tab, image, selected]() {
+			row->add(selected ? "selected" : "select", keys(selected ? tr("Unselect") : tr("Select"), "wall.select"), [tab, image, selected]() {
 				if (tab != nullptr) {
 					tab->setSelected(image, !selected);
 				}
 			});
 		}
-		row->add("window", tr("Open in a new window"), [this]() { emit openWindow(); });
+		row->add("window", keys(tr("Open in a new window"), "wall.window"), [this]() { emit openWindow(); });
 	}
 	if (!m_image->pageUrl().isEmpty()) {
-		row->add("browser", tr("Open in browser"), [image]() { QDesktopServices::openUrl(image->pageUrl()); });
+		row->add("browser", keys(tr("Open in browser"), "wall.browser"), [image]() { QDesktopServices::openUrl(image->pageUrl()); });
 	}
 }
 
@@ -111,7 +119,7 @@ void ImageContextMenu::addFolders()
 	if (!recent.isEmpty()) {
 		folders->addSeparator();
 	}
-	folders->addAction(menuIcon69("folderPlus"), tr("Other folder..."), this, [this]() { ImageActions::saveTo(m_profile, m_downloadQueue, m_image, ImageActions::askFolder(m_profile, parentWidget()), m_watcher); });
+	folders->addAction(menuIcon69("folderPlus"), Shortcuts::instance()->menuText(tr("Other folder..."), "wall.saveTo"), this, [this]() { ImageActions::saveTo(m_profile, m_downloadQueue, m_image, ImageActions::askFolder(m_profile, parentWidget()), m_watcher); });
 }
 
 void ImageContextMenu::addCopy()
@@ -124,15 +132,15 @@ void ImageContextMenu::addCopy()
 	};
 	if (!ImageActions::localFile(m_image, m_profile).isEmpty()) {
 		if (!m_image->isVideo()) {
-			copy->addAction(menuIcon69("image"), tr("Picture"), this, [this]() { ImageActions::copyPicture(m_image, m_profile); });
+			copy->addAction(menuIcon69("image"), Shortcuts::instance()->menuText(tr("Picture"), "wall.copyPicture"), this, [this]() { ImageActions::copyPicture(m_image, m_profile); });
 		}
-		copy->addAction(menuIcon69("file"), tr("File"), this, [this]() { ImageActions::copyFile(m_image, m_profile); });
+		copy->addAction(menuIcon69("file"), Shortcuts::instance()->menuText(tr("File"), "wall.copyFile"), this, [this]() { ImageActions::copyFile(m_image, m_profile); });
 		copy->addSeparator();
 	}
-	text("tag", tr("Tags"), m_image->tagsString().join(' '));
+	text("tag", Shortcuts::instance()->menuText(tr("Tags"), "wall.tags"), m_image->tagsString().join(' '));
 	text("tag", tr("Tags with their type"), m_image->tagsString(true).join(' '));
 	copy->addSeparator();
-	text("link", tr("Link to the page"), m_image->pageUrl().toString());
+	text("link", Shortcuts::instance()->menuText(tr("Link to the page"), "wall.link"), m_image->pageUrl().toString());
 	text("link", tr("Link to the file"), m_image->fileUrl().toString());
 }
 

@@ -6,6 +6,7 @@
 #include <QStyle>
 #include <QTime>
 #include <QVideoWidget>
+#include "logger.h"
 #include "ui_video-player.h"
 #include "ui/ui-colors.h"
 
@@ -25,6 +26,13 @@ VideoPlayer::VideoPlayer(QSettings *settings, QWidget *parent)
 	m_mediaPlayer->setVideoOutput(m_videoWidget);
 	m_mediaPlayer->setAudioOutput(m_audioOutput);
 	m_mediaPlayer->setLoops(QMediaPlayer::Infinite);
+	connect(m_mediaPlayer, &QMediaPlayer::errorOccurred, this, [this](QMediaPlayer::Error error, const QString &message) {
+		if (error != QMediaPlayer::NoError) {
+			log(QStringLiteral("Video `%1`: %2").arg(m_mediaPlayer->source().toString(), message), Logger::Error);
+			const QString file = m_mediaPlayer->source().toLocalFile();
+			QMetaObject::invokeMethod(this, [this, file]() { emit failed(file); }, Qt::QueuedConnection);
+		}
+	});
 
 	if (m_settings->value("Viewer/showVideoPlayerControls", true).toBool()) {
 		// TODO QT6 m_mediaPlayer->setNotifyInterval(50);

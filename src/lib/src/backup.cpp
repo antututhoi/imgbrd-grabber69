@@ -18,7 +18,7 @@
 
 
 // Every file of the profile with something of the user in it
-static const QStringList profileFiles { "settings.ini", "favorites.json", "viewitlater.txt", "ignore.txt", "wordsc.txt", "blacklist.txt", "monitors.json", "restore.igl", "tabs.json", "history.json", "md5s.txt", "md5s.sqlite", "filenamehistory.txt", "69-liked.jsonl", "69-searches.json" };
+static const QStringList profileFiles { "settings.ini", "favorites.json", "viewitlater.txt", "ignore.txt", "wordsc.txt", "blacklist.txt", "monitors.json", "restore.igl", "tabs.json", "history.json", "md5s.txt", "md5s.sqlite", "filenamehistory.txt", "69-liked.jsonl", "69-downloaded.txt", "69-searches.json" };
 
 // Everything in a folder and its sub-folders, with the path it has in the backup
 static void addFolder(QHash<QString, QString> &files, const QString &folder, const QString &name)

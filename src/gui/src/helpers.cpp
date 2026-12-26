@@ -19,7 +19,7 @@
 	#include <QUrl>
 #endif
 #include <QSettings>
-#include <QShortcut>
+#include "shortcuts/shortcuts.h"
 #include <QWidget>
 #include "functions.h"
 
@@ -88,11 +88,9 @@ void clearLayout(QLayout *layout)
 
 void setupDialogShortcuts(QDialog *dialog, QSettings *settings)
 {
-	auto *accept = new QShortcut(getKeySequence(settings, "keyAcceptDialog", Qt::CTRL | Qt::Key_Y), dialog);
-	QObject::connect(accept, &QShortcut::activated, dialog, &QDialog::accept);
-
-	auto *reject = new QShortcut(getKeySequence(settings, "keyDeclineDialog", Qt::CTRL | Qt::Key_N), dialog);
-	QObject::connect(reject, &QShortcut::activated, dialog, &QDialog::reject);
+	Q_UNUSED(settings)
+	Shortcuts::instance()->attach(dialog, "dialog.accept", [dialog]() { dialog->accept(); });
+	Shortcuts::instance()->attach(dialog, "dialog.decline", [dialog]() { dialog->reject(); });
 }
 
 

@@ -34,6 +34,7 @@ namespace ImageActions
 
 	void copyPicture(const QSharedPointer<Image> &img, Profile *profile);
 	void copyFile(const QSharedPointer<Image> &img, Profile *profile);
+	bool quick(const QString &id, const QSharedPointer<Image> &img, Profile *profile, QWidget *at); // link, tags, browser, copyPicture, copyFile; false for anything else
 
 	// The round buttons which can be shown on the pictures of the wall: id, icon and text
 	struct Button

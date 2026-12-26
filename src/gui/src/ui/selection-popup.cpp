@@ -32,7 +32,7 @@ SelectionPopup::SelectionPopup(SearchTab *tab, QWidget *parent)
 	m_count->setObjectName("panelCount");
 	auto *closeButton = new QPushButton(icon69("close"), QString(), this);
 	closeButton->setToolTip(tr("Close"));
-	closeButton->setFocusPolicy(Qt::NoFocus);
+	closeButton->setFocusPolicy(Qt::TabFocus);
 	connect(closeButton, &QPushButton::clicked, this, &QWidget::close);
 	top->addWidget(title);
 	top->addWidget(m_count);
@@ -69,7 +69,7 @@ SelectionPopup::SelectionPopup(SearchTab *tab, QWidget *parent)
 	auto *download = new QPushButton(icon69("download", uiColors().onAccent), tr("Download"), this);
 	download->setObjectName("mainAction");
 	for (QPushButton *button : { clear, queue, download }) {
-		button->setFocusPolicy(Qt::NoFocus);
+		button->setFocusPolicy(Qt::TabFocus);
 	}
 	connect(clear, &QPushButton::clicked, this, [this]() {
 		if (m_tab != nullptr) {

@@ -42,6 +42,7 @@ class OptionsWindow : public QDialog
 		void setFont(QLineEdit *lineEdit);
 
 	public slots:
+		void showPage(const QString &page); // 69
 		void updateContainer(QTreeWidgetItem *current, QTreeWidgetItem *previous);
 		void updatePageTitle(QTreeWidgetItem *current); // 69
 		void on_comboSourcesLetters_currentIndexChanged(int);
@@ -146,6 +147,9 @@ class OptionsWindow : public QDialog
 
 	private:
 		class ExtrasPage *m_extrasPage = nullptr; // 69
+		class ShortcutsPage *m_shortcutsPage = nullptr;
+		class Mp4Group *m_mp4Group = nullptr;
+		QTreeWidgetItem *m_shortcutsItem = nullptr;
 		Ui::OptionsWindow *ui;
 		Profile *m_profile;
 		ThemeLoader *m_themeLoader;

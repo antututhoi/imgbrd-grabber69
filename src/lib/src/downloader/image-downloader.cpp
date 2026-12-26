@@ -9,6 +9,7 @@
 #include "extension-rotator.h"
 #include "file-downloader.h"
 #include "filename/filename.h"
+#include "external/mp4-converter.h"
 #include "functions.h"
 #include "logger.h"
 #include "models/api/api.h"
@@ -94,7 +95,7 @@ void ImageDownloader::save()
 	// Always load details if the API doesn't provide the file URL in the listing page
 	const QStringList forcedTokens = m_image->parentSite()->getApis().first()->forcedTokens();
 	const bool needFileUrl = forcedTokens.contains("*") || forcedTokens.contains("file_url");
-	const bool needUgoiraData = m_image->extension() == QStringLiteral("zip") && m_profile->getSettings()->value("Save/ConvertUgoira", false).toBool();
+	const bool needUgoiraData = m_image->extension() == QStringLiteral("zip") && (m_profile->getSettings()->value("Save/ConvertUgoira", false).toBool() || Mp4Converter::isEnabled(m_profile->getSettings()));
 
 	// If we use direct saving or don't want to load tags, we directly save the image
 	const int globalNeedTags = needExactTags(m_profile->getSettings());

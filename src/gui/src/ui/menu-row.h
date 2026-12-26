@@ -2,6 +2,7 @@
 #define MENU_ROW_H
 
 #include <QColor>
+#include <QList>
 #include <QWidgetAction>
 #include <functional>
 
@@ -20,8 +21,15 @@ class MenuRow : public QWidgetAction
 		QPushButton *add(const QString &icon, const QString &tooltip, const std::function<void()> &action, const QColor &color = QColor());
 		static QAction *placeForMore(const QMenu *menu); // to insert other actions just under the row
 
+	protected:
+		bool eventFilter(QObject *object, QEvent *event) override;
+
 	private:
+		void setCurrent(int index); // for the keyboard
+
 		QMenu *m_menu;
+		QList<QPushButton*> m_buttons;
+		int m_current = -1;
 		QHBoxLayout *m_layout;
 };
 

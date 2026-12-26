@@ -107,7 +107,7 @@ void DownloadsTab::setupWorkspace()
 		auto *button = new QPushButton(names[i], this);
 		button->setObjectName("segment");
 		button->setCheckable(true);
-		button->setFocusPolicy(Qt::NoFocus);
+		button->setFocusPolicy(Qt::TabFocus);
 		button->setMinimumWidth(90);
 		connect(button, &QPushButton::clicked, this, [this, i]() { showPage(i); });
 		m_pageButtons.append(button);

@@ -7,9 +7,11 @@
 #include <QPushButton>
 #include <QScreen>
 #include <QSettings>
+#include <QTimer>
 #include <QVBoxLayout>
 #include "models/profile.h"
 #include "models/site.h"
+#include "shortcuts/shortcuts.h"
 #include "site-extras.h"
 #include "ui/ui-colors.h"
 
@@ -43,6 +45,15 @@ void PopupBox::showUnder(QWidget *button)
 	pos.setY(qMin(pos.y(), qMax(screen.top(), screen.bottom() - height() - 6)));
 	move(pos);
 	show();
+}
+
+// With the keyboard the first button is ready
+void PopupBox::showEvent(QShowEvent *event)
+{
+	QFrame::showEvent(event);
+	if (Shortcuts::instance()->lastInputWasKeyboard()) {
+		QTimer::singleShot(0, this, [this]() { focusNextChild(); });
+	}
 }
 
 
@@ -165,7 +176,7 @@ void FilterPopup::addChoice(const QString &group, const QString &title, const QL
 		button->setObjectName("segment");
 		button->setCheckable(true);
 		button->setProperty("code", choice.second);
-		button->setFocusPolicy(Qt::NoFocus);
+		button->setFocusPolicy(Qt::TabFocus);
 		row->addWidget(button);
 
 		// Already in the search?
@@ -266,7 +277,7 @@ HidePopup::HidePopup(Profile *profile, QWidget *parent)
 		auto *check = new QCheckBox(tr(choice.second.toUtf8().constData()), this);
 		const QString key = "Extras/hide_" + choice.first;
 		check->setChecked(settings->value(key, false).toBool());
-		check->setFocusPolicy(Qt::NoFocus);
+		check->setFocusPolicy(Qt::TabFocus);
 		connect(check, &QCheckBox::toggled, this, [this, settings, key](bool checked) {
 			settings->setValue(key, checked);
 			emit changed();

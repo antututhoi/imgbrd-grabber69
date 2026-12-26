@@ -75,6 +75,7 @@ class DetailsPanel : public QWidget
 	private:
 		enum Mode { Picture, PageTags, Comments };
 		void setMode(Mode mode);
+		Mode mode() const; // there are no page tags without a page
 		void loadComments();
 		void showHovered();
 		void updatePicture();
@@ -94,6 +95,7 @@ class DetailsPanel : public QWidget
 		QSharedPointer<Image> m_nextImage, m_image;
 		QPixmap m_nextPixmap, m_pixmap;
 		Mode m_mode = Picture;
+		bool m_backToPage = false;
 
 		QPushButton *m_buttonPicture, *m_buttonPage, *m_buttonComments;
 		QScrollArea *m_scroll;

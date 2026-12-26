@@ -87,6 +87,11 @@ ImagePreview::ImagePreview(QSharedPointer<Image> image, QWidget *container, Prof
 		Extras69 *extras = Extras69::get(profile);
 		connect(extras, &Extras69::tagsChanged, this, &ImagePreview::refreshExtras);
 		connect(extras, &Extras69::likedChanged, this, &ImagePreview::refreshExtras);
+		connect(extras, &Extras69::downloaded, this, [this](const QSharedPointer<Image> &img) {
+			if (img == m_image || (!img->md5().isEmpty() && img->md5() == m_image->md5())) {
+				refreshSaved();
+			}
+		});
 		if (profile->getSettings()->value("Extras/playOnHover", true).toBool() && HoverPlayer::canPlay(image)) {
 			connect(m_tile, &WallTile::hovered, this, [this]() { HoverPlayer::instance()->hover(m_tile, m_image); });
 			connect(m_tile, &WallTile::left, this, [this]() { HoverPlayer::instance()->leave(m_tile); });
@@ -95,7 +100,7 @@ ImagePreview::ImagePreview(QSharedPointer<Image> image, QWidget *container, Prof
 		connect(m_tile, &WallTile::clicked, this, &ImagePreview::clicked);
 		connect(m_tile, &WallTile::toggled, this, &ImagePreview::toggled);
 		connect(m_tile, &WallTile::hovered, this, &ImagePreview::hovered);
-		connect(m_tile, &WallTile::buttonClicked, this, &ImagePreview::tileButton);
+		connect(m_tile, &WallTile::buttonClicked, this, &ImagePreview::runButton);
 		connect(m_tile, &WallTile::middleClicked, this, [this]() {
 			if (m_image->isGallery()) {
 				emit clicked();
@@ -384,7 +389,7 @@ void ImagePreview::toggledWithId(int id, bool toggle, bool range)
 
 
 // One of the round buttons of the picture
-void ImagePreview::tileButton(const QString &button)
+void ImagePreview::runButton(const QString &button)
 {
 	if (button == QLatin1String("download")) {
 		saveImage();
@@ -392,25 +397,29 @@ void ImagePreview::tileButton(const QString &button)
 		toggleLike();
 	} else if (button == QLatin1String("window")) {
 		emit windowRequested();
-	} else if (button == QLatin1String("browser")) {
-		QDesktopServices::openUrl(m_image->pageUrl());
 	} else if (button == QLatin1String("queue")) {
 		emit queueRequested();
-	} else if (button == QLatin1String("saveAs")) {
+	} else if (button == QLatin1String("saveAs") || button == QLatin1String("saveTo")) {
 		const QPointer<ImagePreview> self = this;
-		ImageActions::saveAs(m_profile, m_downloadQueue, m_image, m_container, [self](ImageDownloader *downloader) {
+		const auto watcher = [self](ImageDownloader *downloader) {
 			if (self != nullptr) {
 				self->watchDownload(downloader);
 			}
-		});
-	} else if (button == QLatin1String("link")) {
-		QApplication::clipboard()->setText(m_image->pageUrl().toString());
-	} else if (button == QLatin1String("tags")) {
-		QApplication::clipboard()->setText(m_image->tagsString().join(' '));
+		};
+		if (button == QLatin1String("saveAs")) {
+			ImageActions::saveAs(m_profile, m_downloadQueue, m_image, m_container, watcher);
+		} else {
+			ImageActions::saveTo(m_profile, m_downloadQueue, m_image, ImageActions::askFolder(m_profile, m_container), watcher);
+		}
+	} else {
+		ImageActions::quick(button, m_image, m_profile, m_tile != nullptr ? static_cast<QWidget*>(m_tile) : m_container);
 	}
 }
 
 void ImagePreview::customContextMenuRequested()
+{ showMenu(QCursor::pos()); }
+
+void ImagePreview::showMenu(const QPoint &pos)
 {
 	const QPointer<ImagePreview> self = this;
 	auto *tab = qobject_cast<SearchTab*>(QObject::parent());
@@ -429,13 +438,15 @@ void ImagePreview::customContextMenuRequested()
 		m_customContextMenu(menu, m_image);
 	}
 
-	menu->popup(QCursor::pos());
+	menu->popup(pos);
 }
 
 void ImagePreview::refreshSaved()
 {
 	if (m_tile != nullptr && !m_image->isGallery()) {
-		m_tile->setSaved(!ImageActions::existingFiles(m_image, m_profile).isEmpty());
+		const bool here = !ImageActions::existingFiles(m_image, m_profile).isEmpty();
+		m_tile->setSaved(here);
+		m_tile->setWasSaved(here || Extras69::get(m_profile)->wasDownloaded(m_image));
 	}
 }
 
@@ -465,7 +476,7 @@ bool ImagePreview::applyHide()
 			|| (on("liked") && extras->isLiked(m_image))
 			|| (on("unmarked") && !extras->markedTags().isEmpty() && extras->markedIn(m_image->tags()).isEmpty())
 			|| (on("blacklisted") && !m_profile->getBlacklist().match(m_image->tokens(m_profile)).isEmpty())
-			|| (on("downloaded") && !ImageActions::existingFiles(m_image, m_profile).isEmpty());
+			|| (on("downloaded") && (extras->wasDownloaded(m_image) || !ImageActions::existingFiles(m_image, m_profile).isEmpty()));
 	}
 	if (m_container->property("wallHidden").toBool() != hide) {
 		m_container->setProperty("wallHidden", hide);

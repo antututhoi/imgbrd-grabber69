@@ -1,5 +1,7 @@
 #include "settings/extras-page.h"
 #include <QCheckBox>
+#include <QColorDialog>
+#include <QComboBox>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -18,6 +20,7 @@
 #include "models/profile.h"
 #include "ui/lock-screen.h"
 #include "ui/ui-colors.h"
+#include "ui/wall-tile.h"
 
 
 ExtrasPage::ExtrasPage(Profile *profile, QWidget *parent)
@@ -43,6 +46,9 @@ ExtrasPage::ExtrasPage(Profile *profile, QWidget *parent)
 
 	QWidget *tiles = addGroup(tr("Buttons on the pictures"));
 	addTileButtons(tiles);
+
+	QWidget *marks = addGroup(tr("Marks on downloaded and liked pictures"));
+	addMarks(marks);
 
 	QWidget *viewer = addGroup(tr("Viewer"));
 	addSwitch(viewer, "Extras/inlineViewer", true, tr("Open pictures inside the window"), tr("Off: a click opens a new window."));
@@ -188,6 +194,39 @@ void ExtrasPage::addTileButtons(QWidget *group)
 	addSwitch(group, "Interface/tileCheck", true, tr("Round mark to select pictures"), tr("Off: select with Ctrl + click or the right click menu."));
 }
 
+// How a picture shows that it was downloaded or liked
+void ExtrasPage::addMarks(QWidget *group)
+{
+	QSettings *settings = m_profile->getSettings();
+	auto *row = new QHBoxLayout();
+	m_markStyle = new QComboBox(group);
+	m_markStyle->addItems({ tr("Coloured frame and sign"), tr("Only a sign"), tr("Frame, sign and darker when downloaded") });
+	m_markStyle->setCurrentIndex(qBound(0, settings->value("Interface/markStyle", 0).toInt(), 2));
+	row->addWidget(m_markStyle, 1);
+	const QList<QPair<QString, QString>> colors { { "markDownloaded", tr("Downloaded") }, { "markLiked", tr("Liked") } };
+	for (const auto &pair : colors) {
+		auto *button = new QPushButton(pair.second, group);
+		const QString key = "Interface/" + pair.first;
+		const QColor color = pair.first == QLatin1String("markLiked") ? WallTile::likedColor() : WallTile::savedColor();
+		m_markColors.insert(key, color);
+		auto show = [button](const QColor &c) { button->setIcon(icon69("dotFull", c)); };
+		show(color);
+		connect(button, &QPushButton::clicked, this, [this, key, show]() {
+			const QColor chosen = QColorDialog::getColor(m_markColors.value(key), this, tr("Colour"));
+			if (chosen.isValid()) {
+				m_markColors[key] = chosen;
+				show(chosen);
+			}
+		});
+		row->addWidget(button);
+	}
+	static_cast<QVBoxLayout*>(group->layout())->addLayout(row);
+	auto *info = new QLabel(tr("Pictures you downloaded stay marked when you move or delete the file."), group);
+	info->setObjectName("panelInfo");
+	info->setWordWrap(true);
+	group->layout()->addWidget(info);
+}
+
 QWidget *ExtrasPage::addGroup(const QString &title)
 {
 	auto *content = findChild<QWidget*>("extrasContent");
@@ -228,6 +267,10 @@ void ExtrasPage::save()
 		}
 	}
 	settings->setValue("Interface/tileButtons", tiles.join(' '));
+	settings->setValue("Interface/markStyle", m_markStyle->currentIndex());
+	for (auto it = m_markColors.constBegin(); it != m_markColors.constEnd(); ++it) {
+		settings->setValue(it.key(), it.value().name());
+	}
 	settings->setValue("Extras/lockMinutes", m_lockMinutes->value());
 	const QStringList marked = m_marked->text().split(' ', Qt::SkipEmptyParts);
 	if (marked != Extras69::get(m_profile)->markedTags()) {

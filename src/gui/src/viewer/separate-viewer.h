@@ -4,6 +4,7 @@
 #include <QList>
 #include <QSharedPointer>
 #include <QWidget>
+#include "shortcuts/shortcuts.h"
 
 
 class DetailsPanel;
@@ -15,7 +16,7 @@ class QPushButton;
 class SearchTab;
 
 // 69: a window of its own for the viewer, with the details and the tags on the right
-class SeparateViewer : public QWidget
+class SeparateViewer : public QWidget, public ShortcutHost
 {
 	Q_OBJECT
 
@@ -24,6 +25,9 @@ class SeparateViewer : public QWidget
 		void open(const QList<QSharedPointer<Image>> &images, const QSharedPointer<Image> &image, SearchTab *tab);
 		InlineViewer *viewer() const;
 		DetailsPanel *details() const;
+		QStringList shortcutAreas(const ShortcutTrigger &trigger) override;
+		bool canRunShortcut(const QString &id, const ShortcutTrigger &trigger) override;
+		void runShortcut(const QString &id, const ShortcutTrigger &trigger) override;
 
 	protected:
 		bool eventFilter(QObject *object, QEvent *event) override;

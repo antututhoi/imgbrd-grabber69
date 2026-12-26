@@ -10,7 +10,7 @@ RailButton::RailButton(const QString &icon, const QString &text, QWidget *parent
 	setText(text);
 	setToolTip(text);
 	setCursor(Qt::PointingHandCursor);
-	setFocusPolicy(Qt::NoFocus);
+	setFocusPolicy(Qt::TabFocus);
 	setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
 }
 

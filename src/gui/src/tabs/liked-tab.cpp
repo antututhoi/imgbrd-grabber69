@@ -10,16 +10,18 @@
 #include <QSettings>
 #include <QTimer>
 #include <QVBoxLayout>
-#include <QWheelEvent>
 #include <algorithm>
 #include "extras69.h"
 #include "main-window.h"
 #include "models/image.h"
 #include "models/profile.h"
+#include "shortcuts/shortcuts.h"
 #include "tabs/image-preview.h"
 #include "ui/fixed-size-grid-layout.h"
 #include "ui/ui-colors.h"
 #include "ui/verticalscrollarea.h"
+#include "ui/wall-cursor.h"
+#include "ui/wall-shape.h"
 #include "ui/wall-tile.h"
 
 static const int PAGE = 60;
@@ -42,12 +44,19 @@ LikedTab::LikedTab(Profile *profile, DownloadQueue *downloadQueue, MainWindow *p
 	m_order = new QComboBox(this);
 	m_order->addItems({ tr("Newest first"), tr("Oldest first"), tr("Random") });
 	m_downloadAll = new QPushButton(icon69("download"), tr("Download all"), this);
-	m_downloadAll->setFocusPolicy(Qt::NoFocus);
+	m_downloadAll->setFocusPolicy(Qt::TabFocus);
 	top->addWidget(title);
 	top->addWidget(m_count);
 	top->addSpacing(8);
 	top->addWidget(m_filter, 1);
 	top->addWidget(m_order);
+	m_shape = new QPushButton(this);
+	m_shape->setObjectName("shapeButton");
+	m_shape->setToolTip(tr("Shape of the pictures"));
+	m_shape->setFocusPolicy(Qt::TabFocus);
+	Shortcuts::bind(m_shape, "wall.shape");
+	connect(m_shape, &QPushButton::clicked, this, [this]() { WallShape::showMenu(m_shape, m_profile->getSettings(), [this]() { applyShape(); }); });
+	top->addWidget(m_shape);
 	top->addWidget(m_downloadAll);
 	layout->addLayout(top);
 
@@ -68,7 +77,7 @@ LikedTab::LikedTab(Profile *profile, DownloadQueue *downloadQueue, MainWindow *p
 	column->addWidget(m_more, 0, Qt::AlignHCenter);
 	column->addStretch(1);
 	m_scroll->setWidget(content);
-	m_scroll->viewport()->installEventFilter(this);
+	m_wallCursor = new WallCursor(m_scroll, [this]() { return m_previews; }, this);
 	connect(m_scroll, &VerticalScrollArea::endOfScrollReached, this, &LikedTab::showMore);
 	layout->addWidget(m_scroll, 1);
 
@@ -110,6 +119,19 @@ void LikedTab::showEvent(QShowEvent *event)
 	} else if (m_wall != nullptr) {
 		m_wall->setWall(width);
 	}
+	applyShape();
+}
+
+void LikedTab::applyShape()
+{
+	WallShape::apply(m_profile->getSettings());
+	WallShape::setIcon(m_shape, m_profile->getSettings());
+	if (m_wall != nullptr) {
+		m_wall->setWallShape(WallShape::ratio(m_profile->getSettings()));
+	}
+	for (ImagePreview *preview : qAsConst(m_previews)) {
+		preview->tile()->update();
+	}
 }
 
 void LikedTab::refresh()
@@ -128,6 +150,7 @@ void LikedTab::refresh()
 	m_wall = new FixedSizeGridLayout(6, 6);
 	m_wall->setContentsMargins(0, 0, 4, 8);
 	m_wall->setWall(m_profile->getSettings()->value("Interface/wallWidth", 220).toInt());
+	m_wall->setWallShape(WallShape::ratio(m_profile->getSettings()));
 	wallWidget->setLayout(m_wall);
 	delete m_wallWidget->parentWidget()->layout()->replaceWidget(m_wallWidget, wallWidget);
 	m_wallWidget->deleteLater();
@@ -173,24 +196,29 @@ void LikedTab::showMore()
 		connect(preview, &ImagePreview::clicked, this, [this, img]() { m_parent->openViewer(m_images, img, nullptr); });
 		connect(preview, &ImagePreview::windowRequested, this, [this, img]() { m_parent->openWindow(m_images, img, nullptr); });
 		connect(preview, &ImagePreview::queueRequested, this, [this, img]() { m_parent->addToDownloads(img); });
-		connect(preview, &ImagePreview::hovered, this, [this, preview]() { emit imageHovered(preview->image(), preview->tile()->pixmap()); });
+		connect(preview, &ImagePreview::hovered, this, [this, preview]() {
+			emit imageHovered(preview->image(), preview->tile()->pixmap());
+			m_wallCursor->mouseOver(preview);
+		});
 		preview->load();
 	}
 	m_shown = end;
 	m_more->setVisible(m_shown < m_images.count());
 }
 
-bool LikedTab::eventFilter(QObject *object, QEvent *event)
+WallCursor *LikedTab::wallCursor() const
+{ return m_wallCursor; }
+
+void LikedTab::focusFilter()
+{ m_filter->setFocus(Qt::ShortcutFocusReason); }
+
+void LikedTab::zoomWall(int direction)
 {
-	if (event->type() == QEvent::Wheel && object == m_scroll->viewport() && m_wall != nullptr) {
-		auto *wheel = static_cast<QWheelEvent*>(event);
-		if (wheel->modifiers().testFlag(Qt::ControlModifier)) {
-			QSettings *settings = m_profile->getSettings();
-			const int width = qBound(110, settings->value("Interface/wallWidth", 220).toInt() + (wheel->angleDelta().y() > 0 ? 25 : -25), 520);
-			settings->setValue("Interface/wallWidth", width);
-			m_wall->setWall(width);
-			return true;
-		}
+	if (m_wall == nullptr) {
+		return;
 	}
-	return QWidget::eventFilter(object, event);
+	QSettings *settings = m_profile->getSettings();
+	const int width = qBound(110, settings->value("Interface/wallWidth", 220).toInt() + 25 * direction, 520);
+	settings->setValue("Interface/wallWidth", width);
+	m_wall->setWall(width);
 }

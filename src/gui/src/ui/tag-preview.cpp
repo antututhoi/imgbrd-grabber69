@@ -61,7 +61,7 @@ TagPreview::TagPreview(Profile *profile, const Tag &tag, Site *site, SearchTab *
 		if (main) {
 			button->setObjectName("mainAction");
 		}
-		button->setFocusPolicy(Qt::NoFocus);
+		button->setFocusPolicy(Qt::TabFocus);
 		connect(button, &QPushButton::clicked, this, [this, action]() {
 			action();
 			close();

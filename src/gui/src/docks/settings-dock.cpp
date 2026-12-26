@@ -60,12 +60,22 @@ void SettingsDock::changeEvent(QEvent *event)
 
 void SettingsDock::chooseFolder()
 {
-	QString folder = QFileDialog::getExistingDirectory(this, tr("Choose a save folder"), ui->lineFolder->text());
+	setFolder(QFileDialog::getExistingDirectory(this, tr("Choose a save folder"), ui->lineFolder->text()));
+}
+
+void SettingsDock::setFolder(const QString &folder)
+{
 	if (!folder.isEmpty()) {
 		ui->lineFolder->setText(folder);
 		updateCompleters();
 		saveSettings();
 	}
+}
+
+void SettingsDock::focusFolder()
+{
+	ui->lineFolder->setFocus(Qt::ShortcutFocusReason);
+	ui->lineFolder->selectAll();
 }
 
 void SettingsDock::reset()
@@ -147,4 +157,5 @@ void SettingsDock::saveSettings()
 	m_settings->setValue("Save/path", folder);
 	m_settings->setValue("Save/filename", ui->comboFilename->currentText());
 	m_settings->sync();
+	emit folderChanged(folder);
 }

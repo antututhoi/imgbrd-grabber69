@@ -14,7 +14,6 @@
 #include <QPainter>
 #include <QScreen>
 #include <QScrollBar>
-#include <QShortcut>
 #include <QUrl>
 #include <QVideoWidget>
 #include <QWheelEvent>
@@ -33,6 +32,7 @@
 #include "models/profile.h"
 #include "models/site.h"
 #include "settings/options-window.h"
+#include "shortcuts/shortcuts.h"
 #include "tabs/search-tab.h"
 #include "tag-context-menu.h"
 #include "tags/tag.h"
@@ -64,42 +64,21 @@ ViewerWindow::ViewerWindow(QList<QSharedPointer<Image>> images, const QSharedPoi
 	
 	ui->progressBarDownload->hide();
 
-	m_settings->beginGroup("Viewer/Shortcuts");
-		auto *quit = new QShortcut(getKeySequence(m_settings, "keyQuit", Qt::Key_Escape), this);
-			connect(quit, &QShortcut::activated, this, &ViewerWindow::close);
-		auto *prev = new QShortcut(getKeySequence(m_settings, "keyPrev", Qt::Key_Left), this);
-			connect(prev, &QShortcut::activated, this, &ViewerWindow::previous);
-		auto *next = new QShortcut(getKeySequence(m_settings, "keyNext", Qt::Key_Right), this);
-			connect(next, &QShortcut::activated, this, &ViewerWindow::next);
-
-		auto *details = new QShortcut(getKeySequence(m_settings, "keyDetails", Qt::Key_D), this);
-			connect(details, &QShortcut::activated, this, &ViewerWindow::showDetails);
-		auto *saveAs = new QShortcut(getKeySequence(m_settings, "keySaveAs", QKeySequence::SaveAs, Qt::CTRL | Qt::SHIFT | Qt::Key_S), this);
-			connect(saveAs, &QShortcut::activated, this, &ViewerWindow::saveImageAs);
-
-		auto *save = new QShortcut(getKeySequence(m_settings, "keySave", QKeySequence::Save, Qt::CTRL | Qt::Key_S), this);
-			connect(save, SIGNAL(activated()), this, SLOT(saveImage()));
-		auto *SNQ = new QShortcut(getKeySequence(m_settings, "keySaveNQuit", Qt::CTRL | Qt::Key_W), this);
-			// Pointer name must not overlap with function name ("saveNQuit"...)
-			connect(SNQ, SIGNAL(activated()), this, SLOT(saveNQuit()));
-		auto *open = new QShortcut(getKeySequence(m_settings, "keyOpen", Qt::CTRL | Qt::Key_O), this);
-			connect(open, SIGNAL(activated()), this, SLOT(openSaveDir()));
-
-		auto *saveFav = new QShortcut(getKeySequence(m_settings, "keySaveFav", Qt::CTRL | Qt::ALT | Qt::Key_S), this);
-			connect(saveFav, &QShortcut::activated, this, [this]{saveImage(true);});
-		auto *saveNQuitFav = new QShortcut(getKeySequence(m_settings, "keySaveNQuitFav", Qt::CTRL | Qt::ALT | Qt::Key_W), this);
-			connect(saveNQuitFav, &QShortcut::activated, this, [this]{saveNQuit(true);});
-		auto *openFav = new QShortcut(getKeySequence(m_settings, "keyOpenFav", Qt::CTRL | Qt::ALT | Qt::Key_O), this);
-			connect(openFav, &QShortcut::activated, this, [this]{openSaveDir(true);});
-
-		auto *toggleFullscreen = new QShortcut(getKeySequence(m_settings, "keyToggleFullscreen", QKeySequence::FullScreen, Qt::Key_F11), this);
-			connect(toggleFullscreen, &QShortcut::activated, this, &ViewerWindow::toggleFullScreen);
-		auto *copyDataToClipboard = new QShortcut(getKeySequence(m_settings, "keyDataToClipboard", QKeySequence::Copy, Qt::CTRL | Qt::SHIFT | Qt::Key_C), this);
-			connect(copyDataToClipboard, &QShortcut::activated, this, &ViewerWindow::copyImageDataToClipboard);
-
-		auto *openInBrowser = new QShortcut(getKeySequence(m_settings, "keyOpenInBrowser"), this);
-			connect(openInBrowser, &QShortcut::activated, [this]() { QDesktopServices::openUrl(m_image->pageUrl()); });
-	m_settings->endGroup();
+	Shortcuts *shortcuts = Shortcuts::instance();
+	shortcuts->attach(this, "original.quit", [this]() { close(); });
+	shortcuts->attach(this, "original.previous", [this]() { previous(); });
+	shortcuts->attach(this, "original.next", [this]() { next(); });
+	shortcuts->attach(this, "original.details", [this]() { showDetails(); });
+	shortcuts->attach(this, "original.saveAs", [this]() { saveImageAs(); });
+	shortcuts->attach(this, "original.save", [this]() { saveImage(); });
+	shortcuts->attach(this, "original.saveQuit", [this]() { saveNQuit(); });
+	shortcuts->attach(this, "original.open", [this]() { openSaveDir(); });
+	shortcuts->attach(this, "original.saveFav", [this]() { saveImage(true); });
+	shortcuts->attach(this, "original.saveQuitFav", [this]() { saveNQuit(true); });
+	shortcuts->attach(this, "original.openFav", [this]() { openSaveDir(true); });
+	shortcuts->attach(this, "original.full", [this]() { toggleFullScreen(); });
+	shortcuts->attach(this, "original.copy", [this]() { copyImageDataToClipboard(); });
+	shortcuts->attach(this, "original.browser", [this]() { QDesktopServices::openUrl(m_image->pageUrl()); });
 
 	configureButtons();
 
@@ -1120,22 +1099,14 @@ void ViewerWindow::fullScreen()
 	m_isFullscreen = true;
 	prepareNextSlide();
 
-	m_settings->beginGroup("Viewer/Shortcuts"); // Could probably just use the variables already initialised when this ViewerWindow was constructed.
-		auto *quit = new QShortcut(getKeySequence(m_settings, "keyQuit", Qt::Key_Escape), m_fullScreen);
-			connect(quit, &QShortcut::activated, this, &ViewerWindow::unfullScreen);
-		auto *toggleFullscreen = new QShortcut(getKeySequence(m_settings, "keyToggleFullscreen", QKeySequence::FullScreen, Qt::Key_F11), m_fullScreen);
-			connect(toggleFullscreen, &QShortcut::activated, this, &ViewerWindow::unfullScreen);
-		auto *prev = new QShortcut(getKeySequence(m_settings, "keyPrev", Qt::Key_Left), m_fullScreen);
-			connect(prev, &QShortcut::activated, this, &ViewerWindow::previous);
-		auto *next = new QShortcut(getKeySequence(m_settings, "keyNext", Qt::Key_Right), m_fullScreen);
-			connect(next, &QShortcut::activated, this, &ViewerWindow::next);
-		auto *toggleSlideshow = new QShortcut(getKeySequence(m_settings, "keyToggleSlideshow", Qt::Key_Space), m_fullScreen);
-			connect(toggleSlideshow, &QShortcut::activated, this, &ViewerWindow::toggleSlideshow);
-		auto *save = new QShortcut(getKeySequence(m_settings, "keySave", QKeySequence::Save, Qt::CTRL | Qt::Key_S), m_fullScreen);
-			connect(save, SIGNAL(activated()), this, SLOT(saveImage()));
-		auto *saveFav = new QShortcut(getKeySequence(m_settings, "keySaveFav", Qt::CTRL | Qt::ALT | Qt::Key_S), m_fullScreen);
-			connect(saveFav, &QShortcut::activated, this, [this]{saveImage(true);});
-	m_settings->endGroup();
+	Shortcuts *shortcuts = Shortcuts::instance();
+	shortcuts->attach(m_fullScreen, "original.quit", [this]() { unfullScreen(); });
+	shortcuts->attach(m_fullScreen, "original.full", [this]() { unfullScreen(); });
+	shortcuts->attach(m_fullScreen, "original.previous", [this]() { previous(); });
+	shortcuts->attach(m_fullScreen, "original.next", [this]() { next(); });
+	shortcuts->attach(m_fullScreen, "original.slideshow", [this]() { toggleSlideshow(); });
+	shortcuts->attach(m_fullScreen, "original.save", [this]() { saveImage(); });
+	shortcuts->attach(m_fullScreen, "original.saveFav", [this]() { saveImage(true); });
 
 	m_fullScreen->setFocus();
 }

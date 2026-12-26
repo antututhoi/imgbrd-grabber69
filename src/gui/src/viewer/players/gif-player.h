@@ -28,8 +28,10 @@ class GifPlayer : public Player
 		void unload() override;
 		int duration() override;
 
-	protected slots:
+	public slots:
 		void playPause();
+
+	protected slots:
 		void positionChanged(int frame);
 		void seek(int frame);
 

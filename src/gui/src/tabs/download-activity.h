@@ -46,6 +46,8 @@ class DownloadActivity : public QWidget
 			QPointer<ImageDownloader> downloader;
 			QListWidgetItem *item = nullptr;
 			State state = Waiting;
+			int converting = -1; // to MP4, in percent; -1 = no
+			QString note;
 			bool missesDetails = false; // saved, but without the artist and the exact tags
 			QString path, error;
 			qint64 current = 0, total = 0, lastBytes = 0;
@@ -56,6 +58,7 @@ class DownloadActivity : public QWidget
 
 		void added(ImageDownloader *downloader);
 		void finished(int id, const QList<ImageSaveResult> &results);
+		void conversion(const QString &path, int percent, const QString &newPath, const QString &error);
 		void retry(int id);
 		void retryAll();
 		void clearFinished();

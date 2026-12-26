@@ -1,6 +1,9 @@
 #include "utils/readable-color.h"
 #include "settings/options-window.h"
 #include "settings/extras-page.h"
+#include "settings/mp4-group.h"
+#include "settings/shortcuts-page.h"
+#include "shortcuts/shortcuts.h"
 #include "extras69.h"
 #include "ui/ui-colors.h"
 #include <QButtonGroup>
@@ -25,6 +28,7 @@
 #include <QStandardItem>
 #include <QStandardItemModel>
 #include <QStyleFactory>
+#include <QScrollArea>
 #include <QtConcurrent>
 #include <ui_options-window.h>
 #include <algorithm>
@@ -148,8 +152,6 @@ OptionsWindow::OptionsWindow(Profile *profile, ThemeLoader *themeLoader, QWidget
 	const QStringList ftypes { "ind", "in", "id", "nd", "i", "n", "d" };
 	ui->comboFavoritesDisplay->setCurrentIndex(ftypes.indexOf(settings->value("favorites_display", "ind").toString()));
 
-	ui->keyAcceptDialogue->setKeySequence(getKeySequence(settings, "keyAcceptDialog", Qt::CTRL | Qt::Key_Y));
-	ui->keyDeclineDialogue->setKeySequence(getKeySequence(settings, "keyDeclineDialog", Qt::CTRL | Qt::Key_N));
 
 	// FFmpeg version
 	QFuture<QString> ffmpegVersion = QtConcurrent::run([=]() {
@@ -184,6 +186,30 @@ OptionsWindow::OptionsWindow(Profile *profile, ThemeLoader *themeLoader, QWidget
 		}
 	});
 	imageMagickVersionWatcher->setFuture(imageMagickVersion);
+
+	// 69: one switch for everything that moves, above the original conversions
+	m_mp4Group = new Mp4Group(settings, this);
+	static_cast<QFormLayout*>(ui->pageFormatConversion->layout())->insertRow(2, m_mp4Group);
+	{
+		// The page is too long for a small screen now
+		auto *content = new QWidget();
+		content->setObjectName("extrasContent");
+		content->setLayout(ui->pageFormatConversion->layout());
+		content->layout()->setContentsMargins(0, 0, 8, 0);
+		auto *scroll = new QScrollArea(ui->pageFormatConversion);
+		scroll->setWidgetResizable(true);
+		scroll->setFrameShape(QFrame::NoFrame);
+		scroll->setWidget(content);
+		auto *outer = new QVBoxLayout(ui->pageFormatConversion);
+		outer->setContentsMargins(0, 0, 0, 0);
+		outer->addWidget(scroll);
+	}
+	auto useOld = [this]() {
+		ui->groupConversionVideo->setVisible(!m_mp4Group->isOn());
+		ui->groupConversionUgoira->setVisible(!m_mp4Group->isOn());
+	};
+	connect(m_mp4Group, &Mp4Group::changed, this, useOld);
+	useOld();
 
 	// Video conversion
 	ui->checkConversionFFmpegRemuxWebmToMp4->setChecked(settings->value("Save/FFmpegRemuxWebmToMp4", false).toBool());
@@ -475,20 +501,6 @@ OptionsWindow::OptionsWindow(Profile *profile, ThemeLoader *themeLoader, QWidget
 	ui->spinPreload->setValue(settings->value("preload", 0).toInt());
 	ui->spinSlideshow->setValue(settings->value("slideshow", 0).toInt());
 
-	settings->beginGroup("Main/Shortcuts");
-		ui->keyMainQuit->setKeySequence(getKeySequence(settings, "keyQuit", QKeySequence::Quit, Qt::CTRL | Qt::Key_Q));
-		ui->keyMainFocusSearch->setKeySequence(getKeySequence(settings, "keyFocusSearch", Qt::CTRL | Qt::Key_L));
-		ui->keyMainCloseTab->setKeySequence(getKeySequence(settings, "keyCloseTab", Qt::CTRL | Qt::Key_W));
-		ui->keyMainNewTab->setKeySequence(getKeySequence(settings, "keyNewTab", QKeySequence::AddTab, Qt::CTRL | Qt::Key_T));
-		ui->keyMainPrevTab->setKeySequence(getKeySequence(settings, "keyPrevTab", Qt::CTRL | Qt::Key_PageDown));
-		ui->keyMainNextTab->setKeySequence(getKeySequence(settings, "keyNextTab", Qt::CTRL | Qt::Key_PageUp));
-		ui->keyMainFirstPage->setKeySequence(getKeySequence(settings, "keyFirstPage", Qt::CTRL | Qt::Key_Home));
-		ui->keyMainPreviousPage->setKeySequence(getKeySequence(settings, "keyPreviousPage", Qt::CTRL | Qt::Key_Left));
-		ui->keyMainNextPage->setKeySequence(getKeySequence(settings, "keyNextPage", Qt::CTRL | Qt::Key_Right));
-		ui->keyMainLastPage->setKeySequence(getKeySequence(settings, "keyLastPage", Qt::CTRL | Qt::Key_End));
-		ui->keyMainBrowseSave->setKeySequence(getKeySequence(settings, "keyBrowseSave", QKeySequence::Open, Qt::CTRL | Qt::Key_O));
-		ui->keyMainFavoritesBack->setKeySequence(getKeySequence(settings, "keyFavoritesBack", Qt::Key_Escape));
-	settings->endGroup();
 
 	ui->checkResultsScrollArea->setChecked(settings->value("resultsScrollArea", true).toBool());
 	ui->checkResultsFixedWidthLayout->setChecked(settings->value("resultsFixedWidthLayout", false).toBool());
@@ -521,23 +533,6 @@ OptionsWindow::OptionsWindow(Profile *profile, ThemeLoader *themeLoader, QWidget
 	checkAllSpinners();
 	log("---Reading Viewer/Buttons---", Logger::Debug);
 
-	settings->beginGroup("Viewer/Shortcuts");
-		ui->keyViewerQuit->setKeySequence(getKeySequence(settings, "keyQuit", Qt::Key_Escape));
-		ui->keyViewerPrev->setKeySequence(getKeySequence(settings, "keyPrev", Qt::Key_Left));
-		ui->keyViewerNext->setKeySequence(getKeySequence(settings, "keyNext", Qt::Key_Right));
-		ui->keyViewerDetails->setKeySequence(getKeySequence(settings, "keyDetails", Qt::Key_D));
-		ui->keyViewerSaveAs->setKeySequence(getKeySequence(settings, "keySaveAs", QKeySequence::SaveAs, Qt::CTRL | Qt::SHIFT | Qt::Key_S));
-		ui->keyViewerSave->setKeySequence(getKeySequence(settings, "keySave", QKeySequence::Save, Qt::CTRL | Qt::Key_S));
-		ui->keyViewerSaveNQuit->setKeySequence(getKeySequence(settings, "keySaveNQuit", Qt::CTRL | Qt::Key_W));
-		ui->keyViewerOpen->setKeySequence(getKeySequence(settings, "keyOpen", Qt::CTRL | Qt::Key_O));
-		ui->keyViewerSaveFav->setKeySequence(getKeySequence(settings, "keySaveFav", Qt::CTRL | Qt::ALT | Qt::Key_S));
-		ui->keyViewerSaveNQuitFav->setKeySequence(getKeySequence(settings, "keySaveNQuitFav", Qt::CTRL | Qt::ALT | Qt::Key_W));
-		ui->keyViewerOpenFav->setKeySequence(getKeySequence(settings, "keyOpenFav", Qt::CTRL | Qt::ALT | Qt::Key_O));
-		ui->keyViewerToggleSlideshow->setKeySequence(getKeySequence(settings, "keyToggleSlideshow", Qt::Key_Space));
-		ui->keyViewerToggleFullscreen->setKeySequence(getKeySequence(settings, "keyToggleFullscreen", QKeySequence::FullScreen, Qt::Key_F11));
-		ui->keyViewerDataToClipboard->setKeySequence(getKeySequence(settings, "keyDataToClipboard", QKeySequence::Copy, Qt::CTRL | Qt::SHIFT | Qt::Key_C));
-		ui->keyViewerOpenInBrowser->setKeySequence(getKeySequence(settings, "keyOpenInBrowser"));
-	settings->endGroup();
 
 	settings->beginGroup("Coloring");
 		settings->beginGroup("Colors");
@@ -628,12 +623,18 @@ OptionsWindow::OptionsWindow(Profile *profile, ThemeLoader *themeLoader, QWidget
 	auto *extrasItem = new QTreeWidgetItem({ tr("69 extras") });
 	ui->treeWidget->addTopLevelItem(extrasItem);
 
+	// 69: every shortcut on one page, after "Interface" (the tree and the pages have the same order)
+	m_shortcutsPage = new ShortcutsPage(this);
+	ui->stackedWidget->insertWidget(ui->stackedWidget->indexOf(ui->pageBlacklist), m_shortcutsPage);
+	m_shortcutsItem = new QTreeWidgetItem({ tr("Shortcuts") });
+	ui->treeWidget->insertTopLevelItem(4, m_shortcutsItem);
+
 	ui->treeWidget->setIndentation(14);
 	ui->treeWidget->setIconSize(QSize(18, 18));
 	ui->treeWidget->ensurePolished();
 	{
-		// General, Sources, Save, Interface, Blacklist, Ignored tags, Monitoring, Proxy, Web services, Commands, Backup
-		const QStringList icons { "gear", "browser", "download", "panels", "ban", "eyeOff", "bell", "link", "search", "code", "stack" };
+		// General, Sources, Save, Interface, Shortcuts, Blacklist, Ignored tags, Monitoring, Proxy, Web services, Commands, Backup
+		const QStringList icons { "gear", "browser", "download", "panels", "keyboard", "ban", "eyeOff", "bell", "link", "search", "code", "stack" };
 		for (int i = 0; i < ui->treeWidget->topLevelItemCount() && i < icons.count(); ++i) {
 			ui->treeWidget->topLevelItem(i)->setIcon(0, menuIcon69(icons[i]));
 		}
@@ -659,6 +660,14 @@ OptionsWindow::OptionsWindow(Profile *profile, ThemeLoader *themeLoader, QWidget
 			ui->treeWidget->setCurrentItem(ui->treeWidget->topLevelItem(0));
 		}
 		updatePageTitle(ui->treeWidget->currentItem());
+	}
+}
+
+// 69: opens directly on a page
+void OptionsWindow::showPage(const QString &page)
+{
+	if (page == QLatin1String("shortcuts")) {
+		ui->treeWidget->setCurrentItem(m_shortcutsItem);
 	}
 }
 
@@ -1377,6 +1386,8 @@ void OptionsWindow::save()
 {
 	QSettings *settings = m_profile->getSettings();
 	m_extrasPage->save(); // 69
+	m_shortcutsPage->save();
+	m_mp4Group->save();
 
 	// Theme settings
 	const QString theme = ui->comboTheme->currentText();
@@ -1456,8 +1467,6 @@ void OptionsWindow::save()
 		m_profile->emitFavorite();
 	}
 
-	settings->setValue("keyAcceptDialog", ui->keyAcceptDialogue->keySequence().toString());
-	settings->setValue("keyDeclineDialog", ui->keyDeclineDialogue->keySequence().toString());
 
 	// Log
 	settings->beginGroup("Log");
@@ -1668,25 +1677,12 @@ void OptionsWindow::save()
 	settings->setValue("preload", ui->spinPreload->value());
 	settings->setValue("slideshow", ui->spinSlideshow->value());
 
-	settings->beginGroup("Main/Shortcuts");
-		settings->setValue("keyQuit", ui->keyMainQuit->keySequence().toString());
-		settings->setValue("keyFocusSearch", ui->keyMainFocusSearch->keySequence().toString());
-		settings->setValue("keyCloseTab", ui->keyMainCloseTab->keySequence().toString());
-		settings->setValue("keyNewTab", ui->keyMainNewTab->keySequence().toString());
-		settings->setValue("keyPrevTab", ui->keyMainPrevTab->keySequence().toString());
-		settings->setValue("keyNextTab", ui->keyMainNextTab->keySequence().toString());
-		settings->setValue("keyFirstPage", ui->keyMainFirstPage->keySequence().toString());
-		settings->setValue("keyPreviousPage", ui->keyMainPreviousPage->keySequence().toString());
-		settings->setValue("keyNextPage", ui->keyMainNextPage->keySequence().toString());
-		settings->setValue("keyLastPage", ui->keyMainLastPage->keySequence().toString());
-		settings->setValue("keyBrowseSave", ui->keyMainBrowseSave->keySequence().toString());
-		settings->setValue("keyFavoritesBack", ui->keyMainFavoritesBack->keySequence().toString());
-	settings->endGroup();
 
 	settings->setValue("resultsScrollArea", ui->checkResultsScrollArea->isChecked());
 	settings->setValue("resultsFixedWidthLayout", ui->checkResultsFixedWidthLayout->isChecked());
 	settings->setValue("imageCloseMiddleClick", ui->checkViewerCloseMiddleClick->isChecked());
 	settings->setValue("imageNavigateScroll", ui->checkViewerNavigateScroll->isChecked());
+	Shortcuts::instance()->updateDefaults(); // 69
 	settings->setValue("Viewer/showTagCount", ui->checkViewerShowTagCount->isChecked());
 	settings->setValue("Viewer/viewSamples", ui->checkViewerViewSamples->isChecked());
 	settings->setValue("Viewer/scaleUp", ui->checkViewerScaleUp->isChecked());
@@ -1712,23 +1708,6 @@ void OptionsWindow::save()
 	saveButtonSettings(settings);
 	log("---Writing Viewer/Buttons---", Logger::Debug);
 
-	settings->beginGroup("Viewer/Shortcuts");
-		settings->setValue("keyQuit", ui->keyViewerQuit->keySequence().toString());
-		settings->setValue("keyPrev", ui->keyViewerPrev->keySequence().toString());
-		settings->setValue("keyNext", ui->keyViewerNext->keySequence().toString());
-		settings->setValue("keyDetails", ui->keyViewerDetails->keySequence().toString());
-		settings->setValue("keySaveAs", ui->keyViewerSaveAs->keySequence().toString());
-		settings->setValue("keySave", ui->keyViewerSave->keySequence().toString());
-		settings->setValue("keySaveNQuit", ui->keyViewerSaveNQuit->keySequence().toString());
-		settings->setValue("keyOpen", ui->keyViewerOpen->keySequence().toString());
-		settings->setValue("keySaveFav", ui->keyViewerSaveFav->keySequence().toString());
-		settings->setValue("keySaveNQuitFav", ui->keyViewerSaveNQuitFav->keySequence().toString());
-		settings->setValue("keyOpenFav", ui->keyViewerOpenFav->keySequence().toString());
-		settings->setValue("keyToggleSlideshow", ui->keyViewerToggleSlideshow->keySequence().toString());
-		settings->setValue("keyToggleFullscreen", ui->keyViewerToggleFullscreen->keySequence().toString());
-		settings->setValue("keyDataToClipboard", ui->keyViewerDataToClipboard->keySequence().toString());
-		settings->setValue("keyOpenInBrowser", ui->keyViewerOpenInBrowser->keySequence().toString());
-	settings->endGroup();
 
 	settings->beginGroup("Coloring");
 		settings->beginGroup("Colors");

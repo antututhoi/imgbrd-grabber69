@@ -30,8 +30,13 @@ class VideoPlayer : public Player
 		void unload() override;
 		int duration() override;
 
-	protected slots:
+	signals:
+		void failed(const QString &file); // it can't be played on this computer
+
+	public slots:
 		void playPause();
+
+	protected slots:
 		void durationChanged(qint64 duration);
 		void positionChanged(qint64 pos);
 		void seek(int position);

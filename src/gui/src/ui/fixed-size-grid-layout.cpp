@@ -35,6 +35,16 @@ void FixedSizeGridLayout::setWall(int tileWidth)
 		invalidate();
 	}
 }
+void FixedSizeGridLayout::setWallShape(double ratio)
+{
+	if (!qFuzzyCompare(ratio + 1, m_wallShape + 1)) {
+		m_wallShape = ratio;
+		invalidate();
+		if (parentWidget() != nullptr) {
+			parentWidget()->updateGeometry();
+		}
+	}
+}
 
 
 void FixedSizeGridLayout::addItem(QLayoutItem *item)
@@ -153,7 +163,7 @@ int FixedSizeGridLayout::doWallLayout(QRect rect, bool testOnly) const
 		if (widget != nullptr && widget->property("wallHidden").toBool()) {
 			continue;
 		}
-		const double ratio = widget != nullptr ? widget->property("wallRatio").toDouble() : 1.0;
+		const double ratio = m_wallShape > 0 ? m_wallShape : (widget != nullptr ? widget->property("wallRatio").toDouble() : 1.0);
 		const int height = qRound(width * (ratio > 0 ? ratio : 1.0));
 
 		int column = 0;

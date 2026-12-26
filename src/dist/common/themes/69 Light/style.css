@@ -192,6 +192,7 @@ QFrame#selectionBar QPushButton#selectionButton { background-color: transparent;
 QFrame#selectionBar QPushButton#selectionButton:hover { background-color: @tonal@; }
 QMenu QWidget#quickRow { background: transparent; }
 QMenu QPushButton#quickButton { background-color: @tonal@; border-radius: 17px; padding: 0; min-width: 40px; min-height: 34px; max-height: 34px; }
+QMenu QPushButton#quickButton[current="true"] { border: 2px solid @accent@; }
 QMenu QPushButton#quickButton:hover { background-color: @tonal_hover@; }
 QMenu QPushButton#quickButton:pressed { background-color: @tonal_press@; }
 QPushButton#viewerSelect[active="true"] { background-color: @accent@; color: @onaccent@; }
@@ -216,3 +217,18 @@ QProgressBar#viewerProgress { background: transparent; border: none; border-radi
 QProgressBar#viewerProgress::chunk { background-color: @accent@; border-radius: 1px; }
 QPushButton#viewerArrow { background-color: rgba(0, 0, 0, 120); border-radius: 21px; padding: 0; min-width: 0; min-height: 0; }
 QPushButton#viewerArrow:hover { background-color: rgba(0, 0, 0, 200); }
+
+/* shortcuts and folder tree */
+QLabel#shortcutGroup { color: @accent@; font-weight: 600; font-size: 10.5pt; padding: 14px 4px 5px 8px; }
+QWidget#shortcutRow { background-color: transparent; border-radius: 10px; }
+QWidget#shortcutRow:hover { background-color: @surf@; }
+QPushButton#shortcutChip { background-color: @surf2@; color: @text@; border: 1px solid @outline@; border-radius: 9px; padding: 3px 10px; min-height: 18px; min-width: 14px; font-weight: 600; }
+QPushButton#shortcutChip:hover { border-color: @accent@; }
+QPushButton#folderButton { background: transparent; border: none; border-radius: 8px; padding: 3px; min-width: 20px; min-height: 20px; }
+QPushButton#folderButton:hover { background-color: @surf2@; }
+QFrame#shortcutArea { background-color: @surf@; border: 2px dashed @outline2@; border-radius: 16px; }
+QLabel#shortcutKeys { font-size: 17pt; font-weight: 600; color: @text@; background: transparent; }
+QWidget#folderHeader { background-color: @bg@; }
+QLabel#folderTitle { font-weight: 600; font-size: 10.5pt; color: @text@; }
+QTreeWidget#folderTree { background-color: @surf@; border: none; border-radius: 12px; padding: 4px 2px; }
+QTreeWidget#folderTree::item { min-height: 24px; border-radius: 8px; }
