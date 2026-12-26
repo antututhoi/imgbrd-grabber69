@@ -63,7 +63,10 @@
 int main(int argc, char *argv[])
 {
 	#if defined(Q_OS_WIN)
-		qputenv("QT_MEDIA_BACKEND", "windows");
+		// 69: the engine of Windows only plays what Windows has codecs for (no WebM, no AV1 on many computers)
+		if (!qEnvironmentVariableIsSet("QT_MEDIA_BACKEND")) {
+			qputenv("QT_MEDIA_BACKEND", "ffmpeg");
+		}
 	#endif
 
 	#ifdef WIN_FILE_PROPS

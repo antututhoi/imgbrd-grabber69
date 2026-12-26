@@ -388,6 +388,7 @@ void InlineViewer::display(const QString &path)
 					m_badFile = native;
 					download(m_image, true);
 				} else {
+					m_stack->setCurrentWidget(m_view); // the preview picture; a video would hide the message
 					failed(tr("This video can't be played here."));
 				}
 			});
