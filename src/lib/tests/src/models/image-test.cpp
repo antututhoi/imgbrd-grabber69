@@ -246,6 +246,37 @@ TEST_CASE("Image")
 			REQUIRE(CustomNetworkAccessManager::NextFiles.isEmpty());
 		}
 	}
+	SECTION("LoadDetailsTagObject")
+	{
+		// safebooru.org gives an object instead of a list since the end of 2026, and some tags have no type
+		setupSource("Gelbooru (0.2)");
+		setupSite("Gelbooru (0.2)", "safebooru.org");
+		const QScopedPointer<Profile> safeProfile(makeProfile());
+		Site *safebooru = safeProfile->getSites().value("safebooru.org");
+		REQUIRE(safebooru != nullptr);
+
+		QMap<QString, QString> info;
+		info["id"] = "123";
+		info["md5"] = "1bc29b36f623ba82aaf6724fd3b16718";
+		info["file_url"] = "https://safebooru.org/images/1/1bc29b36f623ba82aaf6724fd3b16718.jpg";
+		CustomNetworkAccessManager::NextFiles.clear();
+		CustomNetworkAccessManager::NextFiles.enqueue("tests/resources/pages/safebooru.org/details-object.json");
+		const auto picture = ImageFactory::build(safebooru, info, safeProfile.data());
+		QSignalSpy spy(picture.data(), SIGNAL(finishedLoadingTags(Image::LoadTagsResult)));
+		picture->loadDetails();
+		REQUIRE(spy.wait());
+		REQUIRE(spy.takeFirst().at(0).value<Image::LoadTagsResult>() == Image::LoadTagsResult::Ok);
+		REQUIRE(CustomNetworkAccessManager::NextFiles.isEmpty());
+		REQUIRE(picture->tags().count() == 4);
+		QMap<QString, QString> types;
+		for (const Tag &tag : picture->tags()) {
+			types.insert(tag.text(), tag.type().name());
+		}
+		REQUIRE(types["some_artist"] == "artist");
+		REQUIRE(types["highres"] == "meta");
+		REQUIRE(types["blue_sky"] == "general");
+		REQUIRE(types["new_tag"] == "unknown");
+	}
 	SECTION("LoadDetailsAbort")
 	{
 		QSignalSpy spy(img.data(), SIGNAL(finishedLoadingTags(Image::LoadTagsResult)));

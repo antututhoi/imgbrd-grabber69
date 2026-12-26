@@ -6,11 +6,15 @@ const tagTypeMap: Record<string, string> = {
 function completeImage(img: IImage): IImage {
     img.author = (img as any).owner;
 
-    if ("tag_info" in img) {
-        const tagInfo: Array<{ tag: string; type: string; count: number }> = img["tag_info"] as any;
+    // Some sites give a list of tags, others an object with the name of the tag as key
+    const rawInfo = (img as any)["tag_info"];
+    if (rawInfo && typeof rawInfo === "object") {
+        const tagInfo: Array<{ tag: string; type: string | null; count: number }> = Array.isArray(rawInfo)
+            ? rawInfo
+            : Object.keys(rawInfo).map((tag) => ({ tag, type: rawInfo[tag].type, count: rawInfo[tag].count }));
         img.tags = tagInfo.map((tag) => ({
             name: tag.tag,
-            type: tagTypeMap[tag.type] || tag.type,
+            type: tag.type ? tagTypeMap[tag.type] || tag.type : undefined,
             count: tag.count,
         }));
     }
