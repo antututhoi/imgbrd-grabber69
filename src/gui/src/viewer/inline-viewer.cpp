@@ -238,7 +238,8 @@ void InlineViewer::show(int index)
 		return;
 	}
 	if (m_image != nullptr) {
-		m_image->abortTags();
+		disconnect(m_image.data(), &Image::finishedLoadingTags, this, nullptr);
+		m_image->leaveTags();
 	}
 	m_slideTimer->stop();
 	m_index = index;

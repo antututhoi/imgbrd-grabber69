@@ -13,6 +13,7 @@
 #include "tags/tag.h"
 
 
+class Api;
 class ExtensionRotator;
 class NetworkReply;
 class Page;
@@ -128,12 +129,15 @@ class Image : public QObject, public Downloadable
 
 	protected:
 		void init();
+		bool nextDetailsApi();
+		void detailsFailed(LoadTagsResult result);
 		QString md5forced() const;
 		QString postSaving(const QString &path, Size size, bool addMd5 = true, bool startCommands = false, int count = 1, bool basic = false);
 
 	public slots:
 		void loadDetails(bool rateLimit = false);
 		void abortTags();
+		void leaveTags(); // 69: aborts them only when nobody else waits for them, for example a download
 		void parseDetails();
 		void parseUgoiraDetails();
 
@@ -169,6 +173,11 @@ class Image : public QObject, public Downloadable
 		// - Technical
 		ExtensionRotator *m_extensionRotator = nullptr;
 		NetworkReply *m_loadDetails = nullptr;
+		bool m_hasOwnPageUrl = false; // given by the site with the picture
+		Api *m_detailsApi = nullptr; // the one which is asked now
+		QList<Api*> m_detailsTried;
+		QUrl m_detailsUrl;
+		bool m_detailsPartial = false; // tags without their type
 		// - Data
 		QString mutable m_md5;
 		QSharedPointer<Image> m_parentGallery;

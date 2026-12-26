@@ -1208,7 +1208,8 @@ void ViewerWindow::closeEvent(QCloseEvent *event)
 	m_settings->setValue("Viewer/plus", m_drawerButtons.empty() ? false : ui->buttonPlus->isChecked());
 	m_settings->sync();
 
-	m_image->abortTags();
+	disconnect(m_image.data(), &Image::finishedLoadingTags, this, &ViewerWindow::replyFinishedDetails);
+	m_image->leaveTags();
 
 	for (auto it = m_imageDownloaders.constBegin(); it != m_imageDownloaders.constEnd(); ++it) {
 		it.value()->abort();
@@ -1375,7 +1376,8 @@ int ViewerWindow::firstNonBlacklisted(int direction)
 
 void ViewerWindow::next()
 {
-	m_image->abortTags();
+	disconnect(m_image.data(), &Image::finishedLoadingTags, this, &ViewerWindow::replyFinishedDetails);
+	m_image->leaveTags();
 
 	const int index = firstNonBlacklisted(+1);
 	load(m_images[index]);
@@ -1383,7 +1385,8 @@ void ViewerWindow::next()
 
 void ViewerWindow::previous()
 {
-	m_image->abortTags();
+	disconnect(m_image.data(), &Image::finishedLoadingTags, this, &ViewerWindow::replyFinishedDetails);
+	m_image->leaveTags();
 
 	const int index = firstNonBlacklisted(-1);
 	load(m_images[index]);

@@ -29,6 +29,7 @@ class ImageDownloader : public QObject
 		const QSharedPointer<Image> &image() const { return m_image; }
 		void setSize(Image::Size size);
 		void setBlacklist(Blacklist *blacklist);
+		bool missesDetails() const { return m_missesDetails; } // 69: saved with what the list of pictures says
 
 	public slots:
 		void save();
@@ -75,6 +76,9 @@ class ImageDownloader : public QObject
 		NetworkReply *m_reply = nullptr;
 		QUrl m_url;
 		bool m_tryingSample = false;
+		bool m_waitsDetails = false;
+		bool m_aborted = false;
+		bool m_missesDetails = false;
 };
 
 #endif // IMAGE_DOWNLOADER_H

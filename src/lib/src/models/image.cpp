@@ -9,6 +9,7 @@
 #include <QSettings>
 #include <QTimer>
 #include <utility>
+#include <algorithm>
 #include "commands/commands.h"
 #include "downloader/extension-rotator.h"
 #include "external/exiftool.h"
@@ -60,6 +61,7 @@ Image::Image(const Image &other)
 	m_sources = other.m_sources;
 
 	m_pageUrl = other.m_pageUrl;
+	m_hasOwnPageUrl = other.m_hasOwnPageUrl;
 
 	m_sizes = other.m_sizes;
 	m_identity = other.m_identity;
@@ -202,6 +204,7 @@ Image::Image(Site *site, QMap<QString, QString> details, QVariantMap identity, Q
 	// Page url
 	if (details.contains("page_url")) {
 		m_pageUrl = m_parentSite->fixUrl(m_parentSite->fixLoginUrl(details["page_url"]));
+		m_hasOwnPageUrl = !m_pageUrl.isEmpty();
 	}
 
 	// Tags
@@ -276,7 +279,7 @@ void Image::init()
 {
 	// Page URL
 	if (m_pageUrl.isEmpty()) {
-		Api *api = m_parentSite->detailsApi();
+		Api *api = m_parentSite->webPageApi();
 		if (api != nullptr) {
 			m_pageUrl = api->detailsUrl(m_id, m_md5, m_parentSite, m_identity).url;
 		}
@@ -459,13 +462,55 @@ bool Image::read(const QJsonObject &json, const QMap<QString, Site*> &sites)
 }
 
 
+// 69: a site can have several ways to give the details of a picture (for programs, for people...) and some need an account.
+// When one does not work the next one is tried, the good one is remembered.
+bool Image::nextDetailsApi()
+{
+	for (Api *api : m_parentSite->detailsApis()) {
+		if (m_detailsTried.contains(api)) {
+			continue;
+		}
+		const QUrl url = m_hasOwnPageUrl && api == m_parentSite->detailsApi()
+			? m_pageUrl
+			: m_parentSite->fixUrl(api->detailsUrl(m_id, m_md5, m_parentSite, m_identity).url);
+		m_detailsTried.append(api);
+		if (url.isEmpty()) {
+			continue;
+		}
+		m_detailsApi = api;
+		m_detailsUrl = url;
+		return true;
+	}
+	return false;
+}
+
+void Image::detailsFailed(LoadTagsResult result)
+{
+	if (m_loadDetails != nullptr) {
+		m_loadDetails->deleteLater();
+		m_loadDetails = nullptr;
+	}
+	if (nextDetailsApi()) {
+		log(QStringLiteral("[%1] Trying another way to load the details: %2").arg(m_parentSite->url(), m_detailsApi->getName()), Logger::Info);
+		loadDetails();
+		return;
+	}
+	m_detailsApi = nullptr;
+	m_detailsTried.clear();
+	if (m_detailsPartial) {
+		m_loadedDetails = true;
+		result = LoadTagsResult::Ok;
+	}
+	emit finishedLoadingTags(result);
+}
+
 void Image::loadDetails(bool rateLimit)
 {
 	if (m_loadingDetails) {
 		return;
 	}
 
-	if (m_loadedDetails || m_pageUrl.isEmpty()) {
+	if (m_loadedDetails || m_pageUrl.isEmpty() || (m_detailsApi == nullptr && !nextDetailsApi())) {
 		emit finishedLoadingTags(LoadTagsResult::Ok);
 		return;
 	}
@@ -478,14 +523,20 @@ void Image::loadDetails(bool rateLimit)
 		m_loadDetails->deleteLater();
 	}
 
-	log(QStringLiteral("Loading image details from `%1`").arg(m_pageUrl.toString()), Logger::Info);
+	log(QStringLiteral("Loading image details from `%1`").arg(m_detailsUrl.toString()), Logger::Info);
 
 	Site::QueryType type = rateLimit ? Site::QueryType::Retry : Site::QueryType::Details;
-	m_loadDetails = m_parentSite->get(m_pageUrl, type);
+	m_loadDetails = m_parentSite->get(m_detailsUrl, type);
 	m_loadDetails->setParent(this);
 	m_loadingDetails = true;
 
 	connect(m_loadDetails, &NetworkReply::finished, this, &Image::parseDetails);
+}
+void Image::leaveTags()
+{
+	if (receivers(SIGNAL(finishedLoadingTags(Image::LoadTagsResult))) == 0) {
+		abortTags();
+	}
 }
 void Image::abortTags()
 {
@@ -501,13 +552,17 @@ void Image::parseDetails()
 	// Check redirection
 	QUrl redir = m_loadDetails->attribute(QNetworkRequest::RedirectionTargetAttribute).toUrl();
 	if (!redir.isEmpty()) {
-		m_pageUrl = m_parentSite->fixUrl(redir);
-		log(QStringLiteral("Redirecting details page to `%1`").arg(m_pageUrl.toString()));
+		m_detailsUrl = m_parentSite->fixUrl(redir);
+		if (m_hasOwnPageUrl) {
+			m_pageUrl = m_detailsUrl;
+		}
+		log(QStringLiteral("Redirecting details page to `%1`").arg(m_detailsUrl.toString()));
 		loadDetails();
 		return;
 	}
 
 	const int statusCode = m_loadDetails->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+	const bool cloudflare = (statusCode == 403 || statusCode == 429 || statusCode == 503) && m_loadDetails->rawHeader("server") == "cloudflare";
 	if (statusCode == 429 || statusCode == 503 || statusCode == 509) {
 		log(QStringLiteral("Details limit reached (HTTP %1). New try.").arg(statusCode));
 		loadDetails(true);
@@ -515,41 +570,36 @@ void Image::parseDetails()
 	}
 
 	// Detect Cloudflare
-	if ((statusCode == 403 || statusCode == 429 || statusCode == 503) && m_loadDetails->rawHeader("server") == "cloudflare") {
-		log(QStringLiteral("Cloudflare wall for '%1'").arg(m_pageUrl.toString()), Logger::Error);
-		m_loadDetails->deleteLater();
-		m_loadDetails = nullptr;
-		emit finishedLoadingTags(LoadTagsResult::CloudflareError);
+	if (cloudflare) {
+		log(QStringLiteral("Cloudflare wall for '%1'").arg(m_detailsUrl.toString()), Logger::Error);
+		detailsFailed(LoadTagsResult::CloudflareError);
 		return;
 	}
 
 	// Aborted or connection error
 	if (m_loadDetails->error()) {
-		if (m_loadDetails->error() != NetworkReply::NetworkError::OperationCanceledError) {
-			log(QStringLiteral("Loading details error for '%1': %2").arg(m_pageUrl.toString(), m_loadDetails->errorString()), Logger::Error);
+		if (m_loadDetails->error() == NetworkReply::NetworkError::OperationCanceledError) {
+			m_loadDetails->deleteLater();
+			m_loadDetails = nullptr;
+			m_detailsApi = nullptr;
+			m_detailsTried.clear();
+			emit finishedLoadingTags(LoadTagsResult::NetworkError);
+			return;
 		}
-		m_loadDetails->deleteLater();
-		m_loadDetails = nullptr;
-		emit finishedLoadingTags(LoadTagsResult::NetworkError);
+		log(QStringLiteral("Loading details error for '%1': %2").arg(m_detailsUrl.toString(), m_loadDetails->errorString()), Logger::Error);
+		detailsFailed(LoadTagsResult::NetworkError);
 		return;
 	}
 
 	const QString source = QString::fromUtf8(m_loadDetails->readAll());
-
-	// Get an api able to parse details
-	Api *api = m_parentSite->detailsApi();
-	if (api == nullptr) {
-		return;
-	}
+	Api *api = m_detailsApi;
 
 	// Parse source
 	ParsedDetails ret = api->parseDetails(source, statusCode, m_parentSite);
 	if (!ret.error.isEmpty()) {
 		auto logLevel = m_detailsParsWarnAsErr ? Logger::Error : Logger::Warning;
 		log(QStringLiteral("[%1][%2] %3").arg(m_parentSite->url(), api->getName(), ret.error), logLevel);
-		m_loadDetails->deleteLater();
-		m_loadDetails = nullptr;
-		emit finishedLoadingTags(LoadTagsResult::Error);
+		detailsFailed(LoadTagsResult::Error);
 		return;
 	}
 
@@ -587,11 +637,20 @@ void Image::parseDetails()
 		}
 	}
 
+	refreshTokens();
+
+	// Tags without their type are not enough to know the artist: maybe another way gives them
+	const bool typed = std::any_of(m_tags.constBegin(), m_tags.constEnd(), [](const Tag &tag) { return !tag.type().isUnknown(); });
+	if (!typed && m_detailsTried.count() < m_parentSite->detailsApis().count()) {
+		m_detailsPartial = true;
+		detailsFailed(LoadTagsResult::Ok);
+		return;
+	}
+	m_parentSite->setWorkingDetailsApi(m_detailsApi);
+
 	m_loadDetails->deleteLater();
 	m_loadDetails = nullptr;
 	m_loadedDetails = true;
-
-	refreshTokens();
 
 	// If we load the details for an ugoira file that we will want to convert later, load the ugoira metadata as well
 	if (extension() == QStringLiteral("zip") && m_settings->value("Save/ConvertUgoira", false).toBool()) {

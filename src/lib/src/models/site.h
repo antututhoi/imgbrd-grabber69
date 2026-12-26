@@ -88,6 +88,9 @@ class Site : public QObject
 		SourceEngine *getSourceEngine() const;
 		Api *firstValidApi() const;
 		Api *detailsApi() const;
+		QList<Api*> detailsApis() const; // 69: every one, the one which worked the last time is the first
+		void setWorkingDetailsApi(Api *api);
+		Api *webPageApi() const; // 69: gives the address of the page for people, not of the data for programs
 		Api *fullDetailsApi() const;
 		Api *tagsApi() const;
 		ApiEndpoint *apiEndpoint(const QString &name) const;
@@ -121,6 +124,7 @@ class Site : public QObject
 		NetworkManager *m_manager;
 		PersistentCookieJar *m_cookieJar;
 		QList<Api*> m_apis;
+		Api *m_workingDetailsApi = nullptr;
 		TagDatabase *m_tagDatabase;
 
 		// Login

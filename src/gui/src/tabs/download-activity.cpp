@@ -233,6 +233,7 @@ void DownloadActivity::finished(int id, const QList<ImageSaveResult> &results)
 	Entry &entry = it.value();
 	entry.state = Failed;
 	entry.error = tr("Failed");
+	entry.missesDetails = entry.downloader != nullptr && entry.downloader->missesDetails();
 	for (const ImageSaveResult &result : results) {
 		switch (result.result)
 		{
@@ -309,7 +310,7 @@ void DownloadActivity::updateItem(int id)
 				info += QStringLiteral("  ·  ") + tr("%1/s").arg(formatFilesize(entry.speed));
 			}
 			break;
-		case Done: info = (entry.total > 0 ? formatFilesize(entry.total) + "  ·  " : QString()) + entry.path; break;
+		case Done: info = (entry.total > 0 ? formatFilesize(entry.total) + "  ·  " : QString()) + (entry.missesDetails ? tr("Saved without its artist, the site did not give the details") + "  ·  " : QString()) + entry.path; break;
 		case Exists: info = tr("Already downloaded") + (entry.path.isEmpty() ? QString() : "  ·  " + entry.path); break;
 		case Failed: info = entry.error; break;
 	}

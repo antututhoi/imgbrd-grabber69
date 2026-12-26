@@ -636,7 +636,7 @@ ParsedDetails JavascriptApi::parseDetails(const QString &source, int statusCode,
 	if (results.hasProperty("error") && results.property("error").isString()) {
 		ret.error = results.property("error").toString();
 	}
-	if (results.hasProperty("tags")) {
+	if (results.property("tags").isArray()) { // a text would become one tag for each letter
 		ret.tags = makeTags(results.property("tags"), site);
 	}
 	if (results.hasProperty("imageUrl") && results.property("imageUrl").isString()) {

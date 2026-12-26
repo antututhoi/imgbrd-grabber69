@@ -46,6 +46,7 @@ class DownloadActivity : public QWidget
 			QPointer<ImageDownloader> downloader;
 			QListWidgetItem *item = nullptr;
 			State state = Waiting;
+			bool missesDetails = false; // saved, but without the artist and the exact tags
 			QString path, error;
 			qint64 current = 0, total = 0, lastBytes = 0;
 			double speed = 0;

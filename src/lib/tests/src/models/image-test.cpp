@@ -4,6 +4,7 @@
 #include <QScopedPointer>
 #include <QSettings>
 #include <QSignalSpy>
+#include "custom-network-access-manager.h"
 #include "downloader/extension-rotator.h"
 #include "loader/token.h"
 #include "models/image.h"
@@ -210,6 +211,40 @@ TEST_CASE("Image")
 		REQUIRE(tags[3].text() == QString("1girl"));
 		REQUIRE(tags[3].type().name() == QString("general"));
 		REQUIRE(tags[3].count() == 2125000);
+	}
+	SECTION("LoadDetailsFallback")
+	{
+		// The first way needs an account: the page for people is used, and remembered for the next picture
+		setupSource("Gelbooru (0.2)");
+		setupSite("Gelbooru (0.2)", "gelbooru.com");
+		const QScopedPointer<Profile> gelProfile(makeProfile());
+		Site *gelbooru = gelProfile->getSites().value("gelbooru.com");
+		REQUIRE(gelbooru != nullptr);
+
+		QMap<QString, QString> info;
+		info["id"] = "123";
+		info["md5"] = "1bc29b36f623ba82aaf6724fd3b16718";
+		info["file_url"] = "https://img.gelbooru.com/images/1b/c2/1bc29b36f623ba82aaf6724fd3b16718.jpg";
+		info["preview_url"] = "https://img.gelbooru.com/thumbnails/1b/c2/thumbnail_1bc29b36f623ba82aaf6724fd3b16718.jpg";
+		info["tags_general"] = "1girl";
+		for (int i = 0; i < 2; ++i) {
+			CustomNetworkAccessManager::NextFiles.clear();
+			if (i == 0) {
+				CustomNetworkAccessManager::NextFiles.enqueue("tests/resources/pages/gelbooru.com/details-no-account.json");
+			}
+			CustomNetworkAccessManager::NextFiles.enqueue("tests/resources/pages/gelbooru.com/details.html");
+			const auto picture = ImageFactory::build(gelbooru, info, gelProfile.data());
+			REQUIRE(picture->pageUrl().toString().endsWith("/index.php?page=post&s=view&id=123"));
+			QSignalSpy spy(picture.data(), SIGNAL(finishedLoadingTags(Image::LoadTagsResult)));
+			picture->loadDetails();
+			REQUIRE(spy.wait());
+			REQUIRE(spy.count() == 1);
+			REQUIRE(spy.takeFirst().at(0).value<Image::LoadTagsResult>() == Image::LoadTagsResult::Ok);
+			REQUIRE(picture->tags().count() == 2);
+			REQUIRE(picture->tags()[0].text() == QString("some_artist"));
+			REQUIRE(picture->tags()[0].type().name() == QString("artist"));
+			REQUIRE(CustomNetworkAccessManager::NextFiles.isEmpty());
+		}
 	}
 	SECTION("LoadDetailsAbort")
 	{

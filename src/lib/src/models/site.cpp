@@ -106,6 +106,7 @@ void Site::loadConfig()
 
 	// Apis
 	m_apis.clear();
+	m_workingDetailsApi = nullptr;
 	for (const QString &src : qAsConst(sources)) {
 		Api *api = m_sourceEngine->getApi(src == "Regex" ? "Html" : src);
 		if (api != nullptr && !m_apis.contains(api)) {
@@ -397,6 +398,31 @@ Api *Site::detailsApi() const
 		}
 	}
 	return nullptr;
+}
+QList<Api*> Site::detailsApis() const
+{
+	QList<Api*> ret;
+	for (Api *api : m_apis) {
+		if (api->canLoadDetails()) {
+			if (api == m_workingDetailsApi) {
+				ret.prepend(api);
+			} else {
+				ret.append(api);
+			}
+		}
+	}
+	return ret;
+}
+void Site::setWorkingDetailsApi(Api *api)
+{ m_workingDetailsApi = api; }
+Api *Site::webPageApi() const
+{
+	for (Api *api : m_apis) {
+		if (api->canLoadDetails() && api->getName() == QLatin1String("Regex")) {
+			return api;
+		}
+	}
+	return detailsApi();
 }
 Api *Site::fullDetailsApi() const
 {

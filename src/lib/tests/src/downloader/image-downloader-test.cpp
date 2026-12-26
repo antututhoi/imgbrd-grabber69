@@ -155,6 +155,25 @@ TEST_CASE("ImageDownloader")
 		REQUIRE(img->size() == QSize(1, 1));
 	}
 
+	SECTION("DetailsErrorStillDownloads")
+	{
+		// The details can't be loaded, but the address of the picture is known
+		CustomNetworkAccessManager::NextFiles.clear();
+		CustomNetworkAccessManager::NextFiles.enqueue("404");
+		auto img = createImage(profile, site);
+		ImageDownloader downloader(profile, img, "%md5%_%copyright%.%ext%", "tests/resources/tmp", 1, false, false, nullptr, true, false);
+
+		QSignalSpy spy(&downloader, SIGNAL(saved(QSharedPointer<Image>, QList<ImageSaveResult>)));
+		QTimer::singleShot(1, &downloader, SLOT(save()));
+		REQUIRE(spy.wait());
+		const auto result = spy.takeFirst()[1].value<QList<ImageSaveResult>>();
+		REQUIRE(result.count() == 1);
+		REQUIRE(result.first().result == Image::SaveResult::Saved);
+		REQUIRE(QFile::exists(result.first().path));
+		REQUIRE(downloader.missesDetails());
+		QFile::remove(result.first().path);
+	}
+
 	SECTION("OpenError")
 	{
 		auto img = createImage(profile, site);

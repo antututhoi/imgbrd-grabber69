@@ -108,6 +108,7 @@ void ImageDownloader::save()
 	}
 
 	log(QStringLiteral("Not enough information to directly load the image (from blacklist: %1 / from file url: %2 / from filename tags: %3/%4)").arg(blacklistNeedTags).arg(needFileUrl).arg(filenameNeedTags).arg(needTags), Logger::Info);
+	m_waitsDetails = true;
 	connect(m_image.data(), &Image::finishedLoadingTags, this, &ImageDownloader::loadedSave);
 	m_image->loadDetails();
 }
@@ -171,7 +172,12 @@ int ImageDownloader::needExactTags(QSettings *settings) const
 
 void ImageDownloader::abort()
 {
-	m_image->abortTags();
+	if (m_waitsDetails) {
+		m_aborted = true;
+		disconnect(m_image.data(), &Image::finishedLoadingTags, this, &ImageDownloader::loadedSave);
+		m_image->leaveTags();
+		loadedSave(Image::LoadTagsResult::NetworkError);
+	}
 	if (m_reply != nullptr && m_reply->isRunning()) {
 		m_reply->abort();
 	}
@@ -181,10 +187,20 @@ void ImageDownloader::loadedSave(Image::LoadTagsResult result)
 {
 	disconnect(m_image.data(), &Image::finishedLoadingTags, this, &ImageDownloader::loadedSave);
 
+	m_waitsDetails = false;
+
 	// Detect error when loading an image's tags
 	if (result != Image::LoadTagsResult::Ok) {
-		emit saved(m_image, makeResult({ "" }, Image::SaveResult::DetailsLoadError));
-		return;
+		// 69: the picture itself can still be downloaded when we know where it is, only its artist and exact tags are missing
+		const QStringList forcedTokens = m_image->parentSite()->getApis().first()->forcedTokens();
+		const bool needFileUrl = forcedTokens.contains("*") || forcedTokens.contains("file_url");
+		const bool blacklistNeedTags = m_blacklist != nullptr && !m_blacklist->isEmpty() && m_image->tags().isEmpty();
+		if (m_aborted || needFileUrl || blacklistNeedTags || m_image->url(m_size).isEmpty()) {
+			emit saved(m_image, makeResult({ "" }, Image::SaveResult::DetailsLoadError));
+			return;
+		}
+		log(QStringLiteral("The details of `%1` could not be loaded, it is saved without them").arg(m_image->url(m_size).toString()), Logger::Warning);
+		m_missesDetails = true;
 	}
 
 	// Get the download path from the image if possible
