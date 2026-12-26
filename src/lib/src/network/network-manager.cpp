@@ -10,6 +10,18 @@ NetworkManager::NetworkManager(QObject *parent)
 	m_manager = new CustomNetworkAccessManager(this);
 }
 
+NetworkManager::~NetworkManager()
+{
+	// They stop their work when they are deleted, and need "m_manager" for that.
+	// Nobody has to hear about it: the owner is often a window which is just being closed.
+	m_queue.clear();
+	const auto replies = findChildren<NetworkReply*>(QString(), Qt::FindDirectChildrenOnly);
+	for (NetworkReply *reply : replies) {
+		reply->blockSignals(true);
+	}
+	qDeleteAll(replies);
+}
+
 
 int NetworkManager::maxConcurrency() const
 {

@@ -22,6 +22,7 @@ class NetworkManager : public QObject
 
 	public:
 		explicit NetworkManager(QObject *parent = nullptr);
+		~NetworkManager() override;
 
 		int maxConcurrency() const;
 		int activeQueries() const;
