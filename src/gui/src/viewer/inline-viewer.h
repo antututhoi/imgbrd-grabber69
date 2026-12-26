@@ -116,7 +116,7 @@ class InlineViewer : public QWidget, public ShortcutHost
 		QProgressBar *m_progress;
 		QPushButton *m_previous, *m_next;
 		QPushButton *m_select, *m_panel = nullptr;
-		QMetaObject::Connection m_selectionConnection;
+		QMetaObject::Connection m_selectionConnection, m_destroyedConnection;
 		bool m_ownWindow = false;
 		QPushButton *m_like, *m_save, *m_notesButton, *m_browser, *m_slides, *m_fullButton, *m_separate, *m_close;
 		QTimer *m_slideTimer, *m_barTimer;

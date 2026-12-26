@@ -211,10 +211,14 @@ void InlineViewer::open(const QList<QSharedPointer<Image>> &images, const QShare
 	QSettings *settings = m_profile->getSettings();
 	if (m_tab != tab || !m_selectionConnection) {
 		disconnect(m_selectionConnection);
+		disconnect(m_destroyedConnection);
 		m_tab = tab;
 		if (tab != nullptr) {
 			m_selectionConnection = connect(tab, &SearchTab::selectionChanged, this, &InlineViewer::refreshSelection);
-			connect(tab, &QObject::destroyed, this, &InlineViewer::refreshSelection, Qt::UniqueConnection); // nothing to select anymore
+			m_destroyedConnection = connect(tab, &QObject::destroyed, this, [this]() {
+				m_tab = nullptr; // a widget sends this signal before its QPointers are empty
+				refreshSelection();
+			});
 		}
 	}
 	m_images = images;
