@@ -18,4 +18,4 @@ else
     echo "rsync not found, could not copy sites"
 fi
 cp -r src/dist/common/* "$APP_DIR"
-touch "$APP_DIR/settings.ini"
+echo "This file makes the program keep its settings in this folder." > "$APP_DIR/portable.txt"

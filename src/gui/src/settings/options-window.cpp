@@ -1185,8 +1185,9 @@ void OptionsWindow::backupGenerate()
 	}
 
 	settings->setValue("lastDirBackup", QDir::toNativeSeparators(path).section(QDir::separator(), 0, -2));
+	emit backupStarting();
 	if (saveBackup(m_profile, path)) {
-		QMessageBox::information(this, QObject::tr("Success"), tr("Backup file created successfully."));
+		QMessageBox::information(this, QObject::tr("Success"), tr("Backup saved.\n\nIt holds everything: settings, layout, shortcuts, tabs, sources with their logins, favorites, liked pictures, blacklist, monitors, downloads list, search history and themes. Pictures on your disk are not in it.\n\nKeep this file for yourself: the logins of your sites are inside."));
 	} else {
 		error(this, tr("Error saving backup file."));
 	}
@@ -1202,12 +1203,13 @@ void OptionsWindow::backupRestore()
 		return;
 	}
 
-	const QString question = tr("Grabber will close, take everything from this backup (settings, tabs, favorites, monitors, liked pictures...) and start again.\n\nWhat you have now is first saved in \"%1\". Pictures on your disk are not touched.\n\nContinue?");
+	const QString question = tr("Grabber will close, take everything from this backup (settings, sources, tabs, layout, shortcuts, favorites, liked pictures, monitors...) and start again.\n\nWhat you have now is first saved in \"%1\". Pictures on your disk are not touched.\n\nContinue?");
 	if (QMessageBox::question(this, tr("Restore a backup"), question.arg(restoreSafetyFile()), QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) {
 		return;
 	}
 
 	settings->setValue("lastDirBackup", QDir::toNativeSeparators(path).section(QDir::separator(), 0, -2));
+	emit backupStarting(); // for the safety copy
 	QString message;
 	if (prepareRestore(m_profile, path, &message)) {
 		reject();

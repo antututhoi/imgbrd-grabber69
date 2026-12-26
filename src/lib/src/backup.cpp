@@ -1,7 +1,9 @@
 #include "backup.h"
 #include <QCoreApplication>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
+#include <QFileInfo>
 #include <QHash>
 #include <QSettings>
 #include <QTemporaryDir>
@@ -15,6 +17,19 @@
 #include "reverse-search/reverse-search-loader.h"
 
 
+// Every file of the profile with something of the user in it
+static const QStringList profileFiles { "settings.ini", "favorites.json", "viewitlater.txt", "ignore.txt", "wordsc.txt", "blacklist.txt", "monitors.json", "restore.igl", "tabs.json", "history.json", "md5s.txt", "md5s.sqlite", "filenamehistory.txt", "69-liked.jsonl", "69-searches.json" };
+
+// Everything in a folder and its sub-folders, with the path it has in the backup
+static void addFolder(QHash<QString, QString> &files, const QString &folder, const QString &name)
+{
+	QDirIterator it(folder, QDir::Files, QDirIterator::Subdirectories);
+	while (it.hasNext()) {
+		const QString path = it.next();
+		files.insert(path, name + "/" + QDir(folder).relativeFilePath(path));
+	}
+}
+
 bool saveBackup(Profile *profile, const QString &filePath)
 {
 	QHash<QString, QString> files;
@@ -23,8 +38,7 @@ bool saveBackup(Profile *profile, const QString &filePath)
 	profile->sync();
 
 	// Common files
-	static const QStringList backupFiles { "settings.ini", "favorites.json", "viewitlater.txt", "ignore.txt", "wordsc.txt", "blacklist.txt", "monitors.json", "restore.igl", "tabs.json", "history.json", "md5s.txt", "md5s.sqlite", "filenamehistory.txt", "69-liked.jsonl", "69-searches.json" };
-	for (const QString &file : backupFiles) {
+	for (const QString &file : profileFiles) {
 		files.insert(profile->getPath() + "/" + file, file);
 	}
 
@@ -41,6 +55,24 @@ bool saveBackup(Profile *profile, const QString &filePath)
 		const QString file = "webservices/" + QString::number(rse.id()) + ".ico";
 		files.insert(profile->getPath() + "/" + file, file);
 	}
+
+	// Sources: the list of sites, their options and logins, and the sources added by hand
+	const QString defaultSites = savePath("sites", true, false);
+	const QString customSites = profile->getPath() + "/sites";
+	addFolder(files, defaultSites, "sites");
+	if (QDir(customSites).exists() && QDir(customSites).absolutePath() != QDir(defaultSites).absolutePath()) {
+		// The files of the profile are the ones which are used
+		QHash<QString, QString> custom;
+		addFolder(custom, customSites, "sites");
+		const QStringList names = custom.values();
+		for (auto it = files.begin(); it != files.end();) {
+			it = names.contains(it.value()) ? files.erase(it) : ++it;
+		}
+		files.insert(custom);
+	}
+
+	// Themes
+	addFolder(files, savePath("themes", true, false), "themes");
 
 	// Filter non-existing files
 	QHash<QString, QString> zipFiles;
@@ -141,7 +173,6 @@ bool loadBackup(Profile *profile, const QString &filePath)
 }
 
 
-static const QStringList restoredFiles { "settings.ini", "favorites.json", "viewitlater.txt", "ignore.txt", "wordsc.txt", "blacklist.txt", "monitors.json", "restore.igl", "tabs.json", "history.json", "md5s.txt", "md5s.sqlite", "filenamehistory.txt", "69-liked.jsonl", "69-searches.json" };
 static const QString pendingFolder = QStringLiteral("restore-pending");
 
 QString restoreSafetyFile()
@@ -171,7 +202,7 @@ bool prepareRestore(Profile *profile, const QString &filePath, QString *error)
 
 	// Any other ZIP file would "work" and do nothing
 	bool known = false;
-	for (const QString &file : restoredFiles) {
+	for (const QString &file : profileFiles) {
 		known = known || QFile::exists(temp + "/" + file);
 	}
 	if (!known) {
@@ -194,6 +225,45 @@ bool prepareRestore(Profile *profile, const QString &filePath, QString *error)
 	return true;
 }
 
+// Source files are part of the program: a backup of an older version must not replace them, only what the user can change
+static bool restoreSites(const QString &source, const QString &target)
+{
+	bool ok = true;
+	QDirIterator it(source, QDir::Files, QDirIterator::Subdirectories);
+	while (it.hasNext()) {
+		const QString from = it.next();
+		const QString name = QDir(source).relativeFilePath(from);
+		const QString to = target + "/" + name;
+		const bool personal = name.endsWith(QLatin1String("/settings.ini")) || name.endsWith(QLatin1String("/sites.txt"));
+
+		if (!QFile::exists(to)) {
+			QDir().mkpath(QFileInfo(to).absolutePath());
+			ok = QFile::copy(from, to) && ok;
+		} else if (personal) {
+			ok = QFile::remove(to) && QFile::copy(from, to) && ok;
+		} else if (name.endsWith(QLatin1String("/sites-default.txt")) && !QFile::exists(QFileInfo(from).absolutePath() + "/sites.txt")) {
+			QFile::remove(QFileInfo(to).absolutePath() + "/sites.txt"); // no site was added or removed at that time
+		}
+	}
+	return ok;
+}
+
+// Adds what is missing
+static bool copyMissing(const QString &source, const QString &target)
+{
+	bool ok = true;
+	QDirIterator it(source, QDir::Files, QDirIterator::Subdirectories);
+	while (it.hasNext()) {
+		const QString from = it.next();
+		const QString to = target + "/" + QDir(source).relativeFilePath(from);
+		if (!QFile::exists(to)) {
+			QDir().mkpath(QFileInfo(to).absolutePath());
+			ok = QFile::copy(from, to) && ok;
+		}
+	}
+	return ok;
+}
+
 bool applyPendingRestore(const QString &profilePath)
 {
 	const QString source = profilePath + "/" + pendingFolder;
@@ -202,7 +272,7 @@ bool applyPendingRestore(const QString &profilePath)
 	}
 
 	bool ok = true;
-	for (const QString &file : restoredFiles) {
+	for (const QString &file : profileFiles) {
 		const QString from = source + "/" + file;
 		const QString to = profilePath + "/" + file;
 		if (!QFile::exists(from)) {
@@ -219,6 +289,14 @@ bool applyPendingRestore(const QString &profilePath)
 			log("Could not restore " + it.key(), Logger::Error);
 			ok = false;
 		}
+	}
+
+	if (QDir(source + "/sites").exists() && !restoreSites(source + "/sites", profilePath + "/sites")) {
+		log("Could not restore every source", Logger::Error);
+		ok = false;
+	}
+	if (QDir(source + "/themes").exists() && !copyMissing(source + "/themes", savePath("themes", true, false))) {
+		log("Could not restore every theme", Logger::Error); // not important enough to call it a failure
 	}
 
 	// The backup was made while the program was open, this is not a crash

@@ -7,6 +7,9 @@ mkdir "release/sites"
 xcopy /I /E /Y /K /F /EXCLUDE:src\sites\exclude_xcopy.txt "src/sites" "release/sites/"
 xcopy /I /E /Y /K /F /H "src/dist/windows" "release"
 
+:: The list of sites of the user has the name "sites.txt": an update must not replace it
+for /R "release\sites" %%f in (sites.txt) do if exist "%%f" ren "%%f" "sites-default.txt"
+
 :: Add Qt DLL and files
 %QT_ROOT_DIR%\bin\windeployqt --dir "release" "release/Grabber.exe" --release --no-quick-import --no-opengl-sw
 copy %QT_ROOT_DIR%\lib\qscintilla2_qt6.dll "release"

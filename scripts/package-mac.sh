@@ -12,7 +12,7 @@ mkdir -p "$APP_DIR" "$APP_RESOURCES"
 # Package data as resources, keeping only executables in Contents/MacOS
 ./scripts/package.sh "$APP_RESOURCES"
 mv "$APP_RESOURCES/Grabber" "$APP_RESOURCES/Grabber-cli" "$APP_DIR/"
-rm "$APP_RESOURCES/settings.ini"
+rm "$APP_RESOURCES/portable.txt"
 cp -r src/dist/macos/* "$APP_ROOT/Contents"
 
 # Prepare the app bundle (doesn't create the DMG file)

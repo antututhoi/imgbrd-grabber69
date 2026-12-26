@@ -142,6 +142,7 @@ class OptionsWindow : public QDialog
 		void languageChanged(const QString &lang, bool useSystemLocale);
 		void settingsChanged();
 		void restartNeeded(); // 69: a backup is waiting
+		void backupStarting(); // 69: the main window saves its tabs and layout first
 
 	private:
 		class ExtrasPage *m_extrasPage = nullptr; // 69

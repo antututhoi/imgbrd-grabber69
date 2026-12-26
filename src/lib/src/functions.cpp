@@ -431,6 +431,10 @@ QString savePath(const QString &file, bool exists, bool writable)
 	if (validSavePath(qApp->applicationDirPath() + "/" + check, writable)) {
 		return QDir::toNativeSeparators(qApp->applicationDirPath() + "/" + file);
 	}
+	// 69: the portable version comes with "portable.txt" and not with an empty "settings.ini", which would replace the settings in an update
+	if (!exists && validSavePath(qApp->applicationDirPath() + "/portable.txt", writable)) {
+		return QDir::toNativeSeparators(qApp->applicationDirPath() + "/" + file);
+	}
 	#if defined(Q_OS_ANDROID)
 		if (validSavePath("assets:/" + check, writable)) {
 			return QDir::toNativeSeparators("assets:/" + file);

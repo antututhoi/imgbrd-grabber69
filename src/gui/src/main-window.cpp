@@ -1325,10 +1325,7 @@ void MainWindow::closeEvent(QCloseEvent *event)
 	Analytics::getInstance().startSending();
 
 	log(QStringLiteral("Saving..."), Logger::Debug);
-		m_downloadsTab->saveLinkList(m_profile->getPath() + "/restore.igl");
-		saveTabs(m_profile->getPath() + "/tabs.json");
-		m_settings->setValue(m_workspace ? "state69" : "state", m_workspace ? layoutState() : saveState());
-		m_settings->setValue("geometry", saveGeometry());
+		saveSession();
 		m_settings->setValue("crashed", false);
 		m_settings->sync();
 		QFile(m_settings->fileName()).copy(m_profile->getPath() + "/old/settings."+QString(VERSION)+".ini");
@@ -1360,9 +1357,22 @@ void MainWindow::options()
 	connect(options, &OptionsWindow::settingsChanged, m_settingsDock, &SettingsDock::reset);
 	connect(options, &QDialog::accepted, this, &MainWindow::optionsClosed);
 	connect(options, &OptionsWindow::restartNeeded, this, &MainWindow::restart);
+	connect(options, &OptionsWindow::backupStarting, this, &MainWindow::saveSession);
 	options->show();
 
 	DONE();
+}
+
+void MainWindow::saveSession()
+{
+	m_downloadsTab->saveLinkList(m_profile->getPath() + "/restore.igl");
+	saveTabs(m_profile->getPath() + "/tabs.json");
+	m_settings->setValue(m_workspace ? "state69" : "state", m_workspace ? layoutState() : saveState());
+	m_settings->setValue("geometry", saveGeometry());
+	m_settings->sync();
+	if (m_workspace) {
+		updateWorkspacePage(); // layoutState() can show the details
+	}
 }
 
 // Close and start again, see main.cpp

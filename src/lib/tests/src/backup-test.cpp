@@ -1,5 +1,6 @@
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QSettings>
 #include <QTemporaryDir>
 #include "catch.h"
@@ -290,6 +291,57 @@ TEST_CASE("Backup")
 
 		// Only once
 		REQUIRE(!applyPendingRestore(path));
+	}
+
+	SECTION("Sources")
+	{
+		// A site added by hand, its login, and a source added by hand
+		QTemporaryDir oldDir, newDir;
+		auto write = [](const QString &path, const QByteArray &content) {
+			QDir().mkpath(QFileInfo(path).absolutePath());
+			QFile file(path);
+			REQUIRE(file.open(QFile::WriteOnly));
+			file.write(content);
+		};
+		auto read = [](const QString &path) {
+			QFile file(path);
+			return file.open(QFile::ReadOnly) ? file.readAll() : QByteArray("(missing)");
+		};
+		write(oldDir.path() + "/sites/Danbooru/model.js", "old code");
+		write(oldDir.path() + "/sites/Danbooru/sites.txt", "a.com\r\nmine.com");
+		write(oldDir.path() + "/sites/Danbooru/mine.com/settings.ini", "[auth]\npseudo=gor");
+		write(oldDir.path() + "/sites/My source/model.js", "my code");
+		write(newDir.path() + "/sites/Danbooru/model.js", "new code");
+		write(newDir.path() + "/sites/Danbooru/sites.txt", "a.com\r\nb.com");
+		{
+			Profile old(oldDir.path());
+			REQUIRE(saveBackup(&old, zipFile));
+			Profile fresh(newDir.path());
+			REQUIRE(prepareRestore(&fresh, zipFile));
+		}
+		REQUIRE(applyPendingRestore(newDir.path()));
+
+		REQUIRE(read(newDir.path() + "/sites/Danbooru/model.js") == "new code");
+		REQUIRE(read(newDir.path() + "/sites/Danbooru/sites.txt") == "a.com\r\nmine.com");
+		REQUIRE(read(newDir.path() + "/sites/Danbooru/mine.com/settings.ini") == "[auth]\npseudo=gor");
+		REQUIRE(read(newDir.path() + "/sites/My source/model.js") == "my code");
+	}
+
+	SECTION("Files in folders and special characters")
+	{
+		QTemporaryDir dir;
+		const QString name = QString::fromUtf8("thumbs/Nguy\xe1\xbb\x85n \xe7\x8c\xab.png");
+		REQUIRE(QDir(dir.path()).mkpath("thumbs"));
+		QFile file(dir.path() + "/" + name);
+		REQUIRE(file.open(QFile::WriteOnly));
+		file.write("picture");
+		file.close();
+		const QString zip = dir.path() + QString::fromUtf8("/\xe7\x8c\xab.zip");
+		REQUIRE(createZip(zip, { { dir.path() + "/" + name, name } }));
+		REQUIRE(unzipFile(zip, dir.path() + "/out"));
+		QFile out(dir.path() + "/out/" + name);
+		REQUIRE(out.open(QFile::ReadOnly));
+		REQUIRE(out.readAll() == "picture");
 	}
 
 	SECTION("Restore refuses other files")

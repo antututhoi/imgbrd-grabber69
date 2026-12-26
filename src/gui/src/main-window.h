@@ -62,6 +62,7 @@ class MainWindow : public QMainWindow
 		void options();
 		void optionsClosed();
 		void restart(); // 69
+		void saveSession(); // 69: tabs, layout, downloads list...
 		void aboutAuthor();
 		void aboutWebsite();
 		void aboutGithub();

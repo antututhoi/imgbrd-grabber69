@@ -66,7 +66,9 @@ Source::Source(const ReadWritePath &dir)
 	}
 
 	// Get the list of all sites pertaining to this source
-	m_sites = readFileLines(m_dir.readPath("sites.txt"));
+	// 69: the portable version comes with "sites-default.txt", so an update never replaces the list of the user
+	const QString sitesPath = m_dir.readPath("sites.txt");
+	m_sites = readFileLines(QFile::exists(sitesPath) ? sitesPath : m_dir.readPath("sites-default.txt"));
 	if (m_sites.isEmpty()) {
 		log(QStringLiteral("No site for source '%1'").arg(m_diskName), Logger::Debug);
 	}
