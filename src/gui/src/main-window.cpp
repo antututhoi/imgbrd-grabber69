@@ -1276,16 +1276,20 @@ void MainWindow::closeCurrentTab()
 }
 
 void MainWindow::tabNext()
-{
-	int index = ui->tabWidget->currentIndex();
-	int count = ui->tabWidget->count();
-	ui->tabWidget->setCurrentIndex((index + 1) % count);
-}
+{ goToNextTab(1); }
 void MainWindow::tabPrev()
+{ goToNextTab(-1); }
+
+void MainWindow::goToNextTab(int step)
 {
-	int index = ui->tabWidget->currentIndex();
-	int count = ui->tabWidget->count();
-	ui->tabWidget->setCurrentIndex((index - 1 + count) % count);
+	// 69: the pages (favorites, downloads...) have their own keys, the list on the left only has the searches
+	const int count = m_workspace && !m_tabs.isEmpty() ? m_tabs.count() : ui->tabWidget->count();
+	const int index = ui->tabWidget->currentIndex();
+	if (index >= count) {
+		goToSearch();
+	} else {
+		ui->tabWidget->setCurrentIndex((index + step + count) % count);
+	}
 }
 
 void MainWindow::saveFolder()

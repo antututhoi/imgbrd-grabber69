@@ -333,6 +333,12 @@ void MainWindow::runShortcut(const QString &id, const ShortcutTrigger &trigger)
 			m_folders->focusTree();
 		}
 	}
+
+	// The field or button which had the focus is on another page now: Enter and Space are for the pictures, not for the first button
+	static const QStringList changesPage { "closeTab", "reopenTab", "nextTab", "previousTab", "randomTab", "pageSearch", "pageFavorites", "pageLiked" };
+	if (changesPage.contains(id) && currentWall() != nullptr) {
+		focusPictures();
+	}
 }
 
 

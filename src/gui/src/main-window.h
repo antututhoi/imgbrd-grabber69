@@ -107,6 +107,7 @@ class MainWindow : public QMainWindow, public ShortcutHost
 		void focusSearch();
 		void tabNext();
 		void tabPrev();
+		void goToNextTab(int step);
 		void setCurrentTab(QWidget *widget);
 		void openViewer(const QList<QSharedPointer<Image>> &images, const QSharedPointer<Image> &image, SearchTab *tab); // 69
 		void openWindow(const QList<QSharedPointer<Image>> &images, const QSharedPointer<Image> &image, SearchTab *tab); // 69
