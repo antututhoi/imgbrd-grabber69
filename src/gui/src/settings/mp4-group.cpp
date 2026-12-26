@@ -19,7 +19,7 @@ Mp4Group::Mp4Group(QSettings *settings, QWidget *parent)
 	layout->addRow(m_enabled);
 
 	m_codec = new QComboBox(this);
-	m_codec->addItem(tr("AV1 (smallest files)"), "av1");
+	m_codec->addItem(tr("AV1 (smallest files, needs a newer PC to play)"), "av1");
 	m_codec->addItem(tr("H.265"), "h265");
 	m_codec->addItem(tr("H.264 (plays everywhere)"), "h264");
 	m_codec->setCurrentIndex(qMax(0, m_codec->findData(options.codec)));

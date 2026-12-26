@@ -14,6 +14,7 @@ namespace Ui
 class QAudioOutput;
 class QMediaPlayer;
 class QSettings;
+class QTimer;
 class QVideoWidget;
 class QWidget;
 
@@ -48,6 +49,7 @@ class VideoPlayer : public Player
 		QVideoWidget *m_videoWidget;
 		QAudioOutput *m_audioOutput;
 		QMediaPlayer *m_mediaPlayer;
+		QTimer *m_noPicture; // some files give no picture and no error, like AV1 without a graphics card for it
 		bool m_noSeek = false;
 };
 

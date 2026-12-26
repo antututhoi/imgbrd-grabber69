@@ -5,6 +5,9 @@
 #include <QSettings>
 #include <QStyle>
 #include <QTime>
+#include <QTimer>
+#include <QVideoFrame>
+#include <QVideoSink>
 #include <QVideoWidget>
 #include "logger.h"
 #include "ui_video-player.h"
@@ -31,6 +34,21 @@ VideoPlayer::VideoPlayer(QSettings *settings, QWidget *parent)
 			log(QStringLiteral("Video `%1`: %2").arg(m_mediaPlayer->source().toString(), message), Logger::Error);
 			const QString file = m_mediaPlayer->source().toLocalFile();
 			QMetaObject::invokeMethod(this, [this, file]() { emit failed(file); }, Qt::QueuedConnection);
+		}
+	});
+
+	m_noPicture = new QTimer(this);
+	m_noPicture->setSingleShot(true);
+	m_noPicture->setInterval(6000);
+	connect(m_noPicture, &QTimer::timeout, this, [this]() {
+		const QString file = m_mediaPlayer->source().toLocalFile();
+		log(QStringLiteral("Video `%1`: no picture").arg(file), Logger::Error);
+		m_mediaPlayer->stop();
+		emit failed(file);
+	});
+	connect(m_videoWidget->videoSink(), &QVideoSink::videoFrameChanged, this, [this](const QVideoFrame &frame) {
+		if (frame.isValid()) {
+			m_noPicture->stop();
 		}
 	});
 
@@ -76,11 +94,13 @@ void VideoPlayer::load(const QString &file)
 	m_mediaPlayer->setSource(QUrl::fromLocalFile(file));
 	positionChanged(0);
 
+	m_noPicture->start();
 	m_mediaPlayer->play();
 }
 
 void VideoPlayer::unload()
 {
+	m_noPicture->stop();
 	m_mediaPlayer->stop();
 	m_mediaPlayer->setSource(QUrl());
 }
