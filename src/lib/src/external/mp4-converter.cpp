@@ -199,7 +199,7 @@ static QStringList encodersFor(const QString &codec, bool graphicsCard)
 
 static QStringList encoderParams(const QString &encoder, int quality)
 {
-	auto number = [quality](int best, int good, int small) { return QString::number(quality == 0 ? best : (quality == 1 ? good : small)); };
+	auto number = [quality](int best, int good, int little) { return QString::number(quality == 0 ? best : (quality == 1 ? good : little)); };
 	QStringList params { "-c:v", encoder };
 	if (encoder == QLatin1String("libsvtav1")) {
 		params << "-preset" << "6" << "-crf" << number(22, 29, 38);
