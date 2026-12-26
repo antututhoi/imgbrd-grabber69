@@ -328,7 +328,9 @@ void MainWindow::init(const QStringList &args, const QMap<QString, QString> &par
 
 	// 69: conversions to MP4, also those which were not finished the last time
 	Mp4Converter::instance()->setBackground(m_profile);
-	connect(ui->menuOutils->addAction(menuIcon69("play"), tr("Convert a folder to MP4...")), &QAction::triggered, this, &MainWindow::convertFolder);
+	auto *convertAction = new QAction(tr("Convert a folder to MP4..."), this);
+	ui->menuOutils->insertAction(ui->actionTagLoader, convertAction);
+	connect(convertAction, &QAction::triggered, this, &MainWindow::convertFolder);
 
 	// "File" actions to load/save downloads list
 	connect(ui->actionSaveDownloadsList, &QAction::triggered, m_downloadsTab, &DownloadsTab::saveFile);
@@ -1445,7 +1447,7 @@ void MainWindow::convertFolder()
 			return;
 		}
 		const bool keep = m_settings->value("Save/Mp4/keepOriginal", false).toBool();
-		const QString question = tr("Convert %n file(s) to MP4, also in the folders inside?", "", files.count()) + "\n\n" + (keep ? tr("The original files stay there.") : tr("Each original file is deleted when its MP4 file is ready. This can be changed in Options > Save > Format conversion."));
+		const QString question = (files.count() == 1 ? tr("Convert 1 file to MP4?") : tr("Convert %1 files to MP4, also in the folders inside?").arg(files.count())) + "\n\n" + (keep ? tr("The original files stay there.") : tr("Each original file is deleted when its MP4 file is ready. This can be changed in Options > Save > Format conversion."));
 		if (QMessageBox::question(this, tr("Convert to MP4"), question, QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes) {
 			for (const QString &file : files) {
 				Mp4Converter::instance()->add({ file, QString(), {}, nullptr });
@@ -1454,12 +1456,14 @@ void MainWindow::convertFolder()
 		}
 	});
 	QApplication::setOverrideCursor(Qt::BusyCursor);
-	watcher->setFuture(QtConcurrent::run([folder]() {
+	const bool keep = m_settings->value("Save/Mp4/keepOriginal", false).toBool();
+	watcher->setFuture(QtConcurrent::run([folder, keep]() {
 		QStringList files;
 		QDirIterator it(folder, { "*.gif", "*.webp", "*.png", "*.apng", "*.avif", "*.webm", "*.mkv", "*.avi", "*.mov", "*.m4v", "*.flv", "*.wmv", "*.mpg", "*.mpeg", "*.ts", "*.3gp", "*.ogv" }, QDir::Files, QDirIterator::Subdirectories);
 		while (it.hasNext()) {
 			const QString file = it.next();
-			if (Mp4Converter::isMoving(file)) {
+			const bool converted = keep && QFile::exists(it.fileInfo().path() + "/" + it.fileInfo().completeBaseName() + ".mp4"); // the last time
+			if (!converted && Mp4Converter::isMoving(file)) {
 				files.append(QDir::toNativeSeparators(file));
 			}
 		}

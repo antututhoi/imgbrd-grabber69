@@ -146,6 +146,30 @@ static Output run(const QString &program, const QStringList &params, const std::
 	return output;
 }
 
+// What FFmpeg says about parts it could not read; the encoders also write there
+static QString damage(const QString &messages)
+{
+	for (const QString &line : messages.split('\n', Qt::SkipEmptyParts)) {
+		if (!line.contains("Svt[") && !line.contains("x265 [") && !line.contains("[libx264")) {
+			return line.trimmed();
+		}
+	}
+	return QString();
+}
+
+static qint64 durationOf(const QString &path)
+{ return static_cast<qint64>(run("ffprobe", { "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", path }).text.toDouble() * 1000000); }
+
+// A name which no other file has
+static QString freeName(const QString &base)
+{
+	QString path = base + ".mp4";
+	for (int i = 2; QFile::exists(path); ++i) {
+		path = QStringLiteral("%1 (%2).mp4").arg(base).arg(i);
+	}
+	return path;
+}
+
 // Encoders from the best to the last possibility. Having one in FFmpeg does not mean that the graphics card can do it.
 static QStringList encodersFor(const QString &codec, bool graphicsCard)
 {
@@ -261,6 +285,7 @@ Mp4Converter::Result Mp4Converter::convert(const Job &job, const Options &option
 		return result;
 	}
 
+	QString damaged; // the original stays there, because the new file does not have everything
 	QStringList input;
 	if (ugoira) {
 		if (job.frames.isEmpty() || !unzipFile(job.path, temp.path())) {
@@ -294,6 +319,9 @@ Mp4Converter::Result Mp4Converter::convert(const Job &job, const Options &option
 			}
 			frames.append({ name, reader.nextImageDelay() > 0 ? reader.nextImageDelay() : 100 });
 			duration += frames.last().second * 1000;
+		}
+		if (frames.count() < reader.imageCount()) {
+			damaged = QStringLiteral("only %1 of %2 pictures could be read").arg(frames.count()).arg(reader.imageCount());
 		}
 		if (frames.count() < 2 || !writeList(temp.filePath("list.txt"), frames)) {
 			result.error = QStringLiteral("This WebP file could not be read");
@@ -345,6 +373,9 @@ Mp4Converter::Result Mp4Converter::convert(const Job &job, const Options &option
 		const Output output = run("ffmpeg", params, follow, stop);
 		if (output.ok && QFileInfo(made).size() > 200) {
 			result.encoder = encoder;
+			if (damaged.isEmpty()) {
+				damaged = damage(output.error);
+			}
 			break;
 		}
 		result.error = output.error.section('\n', -1);
@@ -360,8 +391,18 @@ Mp4Converter::Result Mp4Converter::convert(const Job &job, const Options &option
 		return result;
 	}
 
-	// The new file is complete next to the old one before anything is deleted
-	const QString target = info.path() + "/" + info.completeBaseName() + ".mp4";
+	if (damaged.isEmpty() && duration > 0) {
+		const qint64 newDuration = durationOf(made);
+		if (newDuration < duration - qMax<qint64>(1000000, duration / 20)) {
+			damaged = QStringLiteral("%1 s became %2 s").arg(duration / 1000000.0, 0, 'f', 1).arg(newDuration / 1000000.0, 0, 'f', 1);
+		}
+	}
+
+	// The new file is complete next to the old one before anything is deleted, and it never takes the place of another file
+	const QString base = info.path() + "/" + info.completeBaseName();
+	const bool samePlace = QFileInfo(base + ".mp4") == info;
+	const bool keep = options.keepOriginal || !damaged.isEmpty();
+	const QString target = samePlace ? base + ".mp4" : freeName(base);
 	const QString part = target + ".part";
 	QFile::remove(part);
 	if (!QFile::copy(made, part) || QFileInfo(part).size() != QFileInfo(made).size()) {
@@ -370,19 +411,23 @@ Mp4Converter::Result Mp4Converter::convert(const Job &job, const Options &option
 		return result;
 	}
 	const QDateTime date = info.lastModified();
-	const bool samePlace = QFileInfo(target) == info;
-	if (samePlace && options.keepOriginal) {
-		QFile::rename(job.path, info.path() + "/" + info.completeBaseName() + ".original.mp4");
-	} else if (QFile::exists(target)) {
-		QFile::remove(target);
+	if (samePlace) {
+		if (keep) {
+			QFile::rename(job.path, base + ".original.mp4");
+		} else {
+			QFile::remove(target);
+		}
 	}
 	if (!QFile::rename(part, target)) {
 		result.error = QStringLiteral("The new file could not take its place: %1").arg(QDir::toNativeSeparators(part));
 		return result;
 	}
 	setFileCreationDate(target, date);
-	if (!samePlace && !options.keepOriginal) {
+	if (!samePlace && !keep) {
 		QFile::remove(job.path);
+	}
+	if (!damaged.isEmpty()) {
+		log(QStringLiteral("[MP4] `%1` is damaged, so the original stays there: %2").arg(job.path, damaged), Logger::Warning);
 	}
 	result.ok = true;
 	result.error.clear();

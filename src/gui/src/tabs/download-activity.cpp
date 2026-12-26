@@ -367,9 +367,18 @@ void DownloadActivity::conversion(const QString &path, int percent, const QStrin
 		}
 		updateItem(it.key());
 	}
+	m_converting = qMax(0, percent);
 	if (percent < 0) {
-		updateSummary();
+		if (error.isEmpty() && !newPath.isEmpty()) {
+			m_converted++;
+		} else if (!error.isEmpty()) {
+			m_notConverted++;
+			if (m_conversionErrors.count() < 20) {
+				m_conversionErrors.append(QStringLiteral("%1: %2").arg(file.fileName(), error));
+			}
+		}
 	}
+	updateSummary();
 }
 
 void DownloadActivity::updateSummary()
@@ -386,7 +395,9 @@ void DownloadActivity::updateSummary()
 	if (active > 0) {
 		parts.append(tr("%n to do", "", active));
 	}
-	parts.append(tr("%n done", "", done));
+	if (!m_entries.isEmpty()) {
+		parts.append(tr("%n done", "", done));
+	}
 	if (failedCount > 0) {
 		parts.append(tr("%n failed", "", failedCount));
 	}
@@ -395,11 +406,18 @@ void DownloadActivity::updateSummary()
 	}
 	const int conversions = Mp4Converter::instance()->count();
 	if (conversions > 0) {
-		parts.append(tr("%n to convert to MP4", "", conversions));
+		parts.append(tr("%n to convert to MP4", "", conversions) + (m_converting > 0 ? QStringLiteral(" (%1%)").arg(m_converting) : QString()));
 	}
-	m_summary->setText(m_entries.isEmpty() && conversions == 0 ? QString() : parts.join(QStringLiteral("   ·   ")));
+	if (m_converted > 0) {
+		parts.append(tr("%n converted to MP4", "", m_converted));
+	}
+	if (m_notConverted > 0) {
+		parts.append(tr("%n not converted", "", m_notConverted));
+	}
+	m_summary->setText(parts.join(QStringLiteral("   ·   ")));
+	m_summary->setToolTip(m_conversionErrors.join('\n'));
 	m_retry->setVisible(failedCount > 0);
-	m_clear->setVisible(done + failedCount > 0);
+	m_clear->setVisible(done + failedCount + m_converted + m_notConverted > 0);
 	emit activeChanged(active);
 }
 
@@ -440,6 +458,8 @@ void DownloadActivity::clearFinished()
 			++it;
 		}
 	}
+	m_converted = m_notConverted = 0;
+	m_conversionErrors.clear();
 	m_list->setVisible(!m_entries.isEmpty());
 	m_empty->setVisible(m_entries.isEmpty());
 	updateSummary();

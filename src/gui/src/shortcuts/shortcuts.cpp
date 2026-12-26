@@ -112,7 +112,7 @@ void Shortcuts::init(QSettings *settings)
 	add(wall, "wall.tags", "tag", tr("Copy the tags"), { "T" });
 	add(wall, "wall.copyPicture", "copy", tr("Copy the picture (when it is downloaded)"), { "Ctrl+C" });
 	add(wall, "wall.copyFile", "file", tr("Copy the file (when it is downloaded)"), { "Ctrl+Shift+C" });
-	add(wall, "wall.menu", "log", tr("Menu of the picture"), { "Mouse:Right", "M", "Menu" });
+	add(wall, "wall.menu", "log", tr("Menu of the picture"), { "Mouse:Right", "M", "Menu", "Shift+F10" });
 	add(wall, "wall.bigger", "plus", tr("Bigger pictures"), { "Ctrl++", "Ctrl+=", "Ctrl+Wheel:Up" }, true);
 	add(wall, "wall.smaller", "minus", tr("Smaller pictures"), { "Ctrl+-", "Ctrl+Wheel:Down" }, true);
 
@@ -155,7 +155,7 @@ void Shortcuts::init(QSettings *settings)
 	add(viewer, "viewer.tags", "tag", tr("Copy the tags"), { "T" });
 	add(viewer, "viewer.copyPicture", "copy", tr("Copy the picture (when it is downloaded)"), { "Ctrl+C" });
 	add(viewer, "viewer.copyFile", "file", tr("Copy the file (when it is downloaded)"), { "Ctrl+Shift+C" });
-	add(viewer, "viewer.menu", "log", tr("Menu of the picture"), { "Mouse:Right", "M", "Menu" });
+	add(viewer, "viewer.menu", "log", tr("Menu of the picture"), { "Mouse:Right", "M", "Menu", "Shift+F10" });
 	add(viewer, "viewer.window", "window", tr("Open the picture in a new window"), { "W" });
 	add(viewer, "viewer.full", "full", tr("Full screen"), { "F", "F11" });
 	add(viewer, "viewer.slideshow", "slides", tr("Slideshow"), { "Space" });

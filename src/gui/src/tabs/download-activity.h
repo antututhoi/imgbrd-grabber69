@@ -7,6 +7,7 @@
 #include <QPixmap>
 #include <QPointer>
 #include <QSharedPointer>
+#include <QStringList>
 #include <QString>
 #include <QWidget>
 #include "downloader/image-save-result.h"
@@ -70,6 +71,8 @@ class DownloadActivity : public QWidget
 		DownloadQueue *m_queue;
 		QHash<int, Entry> m_entries;
 		int m_nextId = 1;
+		int m_converting = 0, m_converted = 0, m_notConverted = 0; // MP4: percent of the current file, files of this session
+		QStringList m_conversionErrors;
 		QListWidget *m_list;
 		QLabel *m_summary, *m_empty;
 		QPushButton *m_retry, *m_clear;

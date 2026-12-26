@@ -65,6 +65,27 @@ TEST_CASE("Mp4Converter")
 		REQUIRE(probe(result.path, "stream=codec_name") == "h264");
 	}
 
+	SECTION("Damaged files are never deleted")
+	{
+		QFile file(dir + "/a.gif");
+		REQUIRE(file.resize(file.size() / 2));
+		const auto result = Mp4Converter::convert({ dir + "/a.gif", "", {}, nullptr }, options);
+		REQUIRE(result.ok);
+		REQUIRE(QFile::exists(dir + "/a.gif"));
+	}
+
+	SECTION("Another file with the same name is not replaced")
+	{
+		QFile other(dir + "/a.mp4");
+		REQUIRE(other.open(QFile::WriteOnly));
+		REQUIRE(other.write("something else") == 14);
+		other.close();
+		const auto result = Mp4Converter::convert({ dir + "/a.gif", "", {}, nullptr }, options);
+		REQUIRE(result.ok);
+		REQUIRE(QFileInfo(result.path).fileName() == "a (2).mp4");
+		REQUIRE(QFileInfo(dir + "/a.mp4").size() == 14);
+	}
+
 	SECTION("Animated PNG")
 	{
 		REQUIRE(ffmpeg({ "testsrc2=s=200x150:r=10:d=1", "-plays", "0", "-f", "apng", dir + "/b.png" }));
