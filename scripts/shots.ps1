@@ -76,7 +76,7 @@ $main = [W]::Find("Grabber")
 [void][W]::SetForegroundWindow($main); Start-Sleep -Milliseconds 500
 Shot "a-main" $null
 Key "{HOME}"; Key "s" 9000; Key "%4" 1500; Shot "b-converting" $null; Start-Sleep -Seconds 40; Shot "c-converted" $null; Files "C:/69test"
-Key "%1" 1500; Key "{HOME}" 500; Key "{ENTER}" 6000; Shot "d-play" $null; Key "{ESC}" 900
+Key "%1" 1500; Key "{HOME}" 500; Key "{ENTER}" 16000; Shot "d-play" $null; Key "{ESC}" 900
 Write-Output "=== video"
 Key "%1" 900; Key "^{PGUP}" 9000; Shot "i-video-tab" $null
 Key "{HOME}" 500; Key "{ENTER}" 12000; Shot "j-video" $null
