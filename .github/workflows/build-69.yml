@@ -19,7 +19,7 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run download 51975739698 -n 69-Grabber-x64-portable -D dl
+        run: gh run download 51989932537 -n 69-Grabber-x64-portable -D dl
       - name: Screenshots
         shell: pwsh
         run: ./scripts/shots.ps1
