@@ -79,7 +79,7 @@ Key "{HOME}"; Key "s" 9000; Key "%4" 1500; Shot "b-converting" $null; Start-Slee
 Key "%1" 1500; Key "{HOME}" 500; Key "{ENTER}" 6000; Shot "d-play" $null; Key "{ESC}" 900
 Write-Output "=== folder"
 Key "{F10}" 800; Key "{RIGHT}" 400; Key "{RIGHT}" 400; Key "{RIGHT}" 600; Shot "e-tools" $null
-Key "c" 3500; Write-Output ("windows: " + [W]::Titles()); Shot "f-dialog" $null
+Key "{DOWN 5}" 500; Key "{ENTER}" 3500; Write-Output ("windows: " + [W]::Titles()); Shot "f-dialog" $null
 Key "C:\69conv" 700; Key "{ENTER}" 3500; Write-Output ("windows: " + [W]::Titles()); Shot "g-question" $null
 Key "%y" 25000; Shot "h-folder-done" $null; Files "C:/69conv"
 Get-ChildItem "C:/69conv", "C:/69test" -Recurse -Filter *.mp4 | ForEach-Object { "$($_.Name): " + (& run/ffprobe.exe -v error -show_entries stream=codec_name,width,height,duration -of csv=p=0 $_.FullName) }
