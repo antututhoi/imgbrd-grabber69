@@ -641,7 +641,7 @@ OptionsWindow::OptionsWindow(Profile *profile, ThemeLoader *themeLoader, QWidget
 		extrasItem->setIcon(0, menuIcon69("heart"));
 	}
 	{
-		auto *right = new QWidget(ui->splitter);
+		auto *right = new QWidget(ui->splitter); // the splitter adds it at its end
 		auto *v = new QVBoxLayout(right);
 		v->setContentsMargins(18, 2, 6, 0);
 		v->setSpacing(2);
@@ -651,9 +651,7 @@ OptionsWindow::OptionsWindow(Profile *profile, ThemeLoader *themeLoader, QWidget
 		sub->setObjectName("optionsPageSub");
 		v->addWidget(title);
 		v->addWidget(sub);
-		const int index = ui->splitter->indexOf(ui->stackedWidget);
-		ui->splitter->replaceWidget(index, right);
-		v->addWidget(ui->stackedWidget, 1);
+		v->addWidget(ui->stackedWidget, 1); // it always stays in this window: the Tab key keeps its order
 		ui->stackedWidget->show();
 		ui->splitter->setStretchFactor(1, 1);
 		if (ui->treeWidget->currentItem() == nullptr && ui->treeWidget->topLevelItemCount() > 0) {
@@ -1186,7 +1184,7 @@ void OptionsWindow::backupGenerate()
 
 	const QString lastDir = settings->value("lastDirBackup", "").toString();
 	const QString filename = "backup-" + QDateTime::currentDateTime().toString("yyyy.MM.dd-hh.mm.ss") + ".zip";
-	const QString pathName = QDir::toNativeSeparators(lastDir) + QDir::separator() + filename;
+	const QString pathName = QDir::toNativeSeparators((!lastDir.isEmpty() ? lastDir : QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)) + "/" + filename);
 
 	const QString path = QFileDialog::getSaveFileName(this, tr("Save backup"), pathName, tr("Backup file (*.zip)"));
 	if (path.isEmpty()) {
