@@ -61,13 +61,16 @@ $zip = (Get-ChildItem dl -Recurse -Filter *.zip | Select-Object -First 1).FullNa
 if ($zip) { 7z x $zip -orun -y | Out-Null } else { Copy-Item dl/* run -Recurse -Force }
 if (-not (Test-Path run/Grabber.exe)) { $e = Get-ChildItem dl -Recurse -Filter Grabber.exe | Select-Object -First 1; Copy-Item "$($e.DirectoryName)/*" run -Recurse -Force }
 choco install ffmpeg -y --no-progress | Select-Object -Last 3
-Get-ChildItem C:\ProgramData\chocolatey\lib\ffmpeg* -Recurse -Include ffmpeg.exe, ffprobe.exe | ForEach-Object { Copy-Item $_.FullName run }
+New-Item -ItemType Directory -Force "C:/my tools/ffmpeg/bin" | Out-Null
+Get-ChildItem C:\ProgramData\chocolatey\lib\ffmpeg* -Recurse -Include ffmpeg.exe, ffprobe.exe | ForEach-Object { Copy-Item $_.FullName "C:/my tools/ffmpeg/bin" }
+$env:PATH = ($env:PATH -split ";" | Where-Object { -not (Test-Path (Join-Path $_ "ffmpeg.exe") -ErrorAction SilentlyContinue) }) -join ";"
+Write-Output "in PATH: $((Get-Command ffmpeg -ErrorAction SilentlyContinue).Source)"
 $cat = "C:/69test/$([char]0x732B) folder"
 New-Item -ItemType Directory -Force $cat, "C:/69conv/$([char]0x732B) in" | Out-Null
-& run/ffmpeg.exe -v error -f lavfi -i "testsrc2=s=640x360:r=24:d=4" -c:v libvpx-vp9 "C:/69conv/$([char]0x732B) in/a.webm"
-& run/ffmpeg.exe -v error -f lavfi -i "testsrc2=s=320x240:r=12:d=2" "C:/69conv/b.gif"
+& "C:/my tools/ffmpeg/bin/ffmpeg.exe" -v error -f lavfi -i "testsrc2=s=640x360:r=24:d=4" -c:v libvpx-vp9 "C:/69conv/$([char]0x732B) in/a.webm"
+& "C:/my tools/ffmpeg/bin/ffmpeg.exe" -v error -f lavfi -i "testsrc2=s=320x240:r=12:d=2" "C:/69conv/b.gif"
 Files "C:/69conv"
-Set-Content -Encoding utf8NoBOM run/settings.ini "[General]`r`ntheme=69 AMOLED`r`naccent=#00ff00`r`nfirstload=false`r`ncrashed=false`r`nsites=safebooru.org`r`nlimit=30`r`nsend_usage_data=false`r`nconfirm_close=false`r`ncheck_for_updates=-1`r`nssl_autocorrect=always`r`n[Save]`r`npath=$cat`r`npath_real=$cat`r`nfilename=%md5%.%ext%`r`nfilename_real=%md5%.%ext%`r`nMp4\enabled=true`r`n[Coloring]`r`nColors\generals=#000000`r`n"
+Set-Content -Encoding utf8NoBOM run/settings.ini "[General]`r`ntheme=69 AMOLED`r`naccent=#00ff00`r`nfirstload=false`r`ncrashed=false`r`nsites=safebooru.org`r`nlimit=30`r`nsend_usage_data=false`r`nconfirm_close=false`r`ncheck_for_updates=-1`r`nssl_autocorrect=always`r`n[Save]`r`npath=$cat`r`npath_real=$cat`r`nfilename=%md5%.%ext%`r`nfilename_real=%md5%.%ext%`r`nMp4\enabled=true`r`nffmpegPath=C:/my tools/ffmpeg/bin/ffmpeg.exe`r`n[Coloring]`r`nColors\generals=#000000`r`n"
 Set-Content run/tabs.json '{"version":2,"current":0,"tabs":[{"type":"tag","tags":["animated_gif","no_humans"],"page":1,"perpage":30,"columns":1,"sites":["safebooru.org"],"postFiltering":[],"mergeResults":false,"isLocked":false,"lastUrls":{}},{"type":"tag","tags":["video","no_humans","rating:general"],"page":1,"perpage":30,"columns":1,"sites":["gelbooru.com"],"postFiltering":[],"mergeResults":false,"isLocked":false,"lastUrls":{}},{"type":"tag","tags":["translated","comic","rating:general","order:comment_count"],"page":1,"perpage":20,"columns":1,"sites":["danbooru.donmai.us"],"postFiltering":[],"mergeResults":false,"isLocked":false,"lastUrls":{}}]}'
 $p = Start-Process -FilePath run/Grabber.exe -WorkingDirectory run -PassThru
 Start-Sleep -Seconds 25
@@ -77,22 +80,13 @@ $main = [W]::Find("Grabber")
 Shot "a-main" $null
 Key "{HOME}"; Key "s" 9000; Key "%4" 1500; Shot "b-converting" $null; Start-Sleep -Seconds 40; Shot "c-converted" $null; Files "C:/69test"
 Key "%1" 1500; Key "{HOME}" 500; Key "{ENTER}" 16000; Shot "d-play" $null; Key "{ESC}" 900
-Write-Output "=== video"
-Key "%1" 900; Key "^{PGUP}" 9000; Shot "i-video-tab" $null
-Key "{HOME}" 500; Key "{ENTER}" 12000; Shot "j-video" $null
-[void][W]::SetCursorPos(500, 380); Start-Sleep -Milliseconds 500; Wheel(-120); Start-Sleep -Seconds 12; Shot "k-video-wheel" $null
-Key "p" 900; Key "x" 900; Shot "l-video-paused" $null
-ClickAbs 500 380 8; Start-Sleep -Milliseconds 800; Shot "m-video-menu" $null; Key "{ESC}" 700
-Key "f" 2500; Shot "n-video-full" $null; Key "{ESC}" 900; Key "{ESC}" 900; Shot "o-back" $null
-Write-Output "=== notes"
-Key "^{PGUP}" 9000; Key "{HOME}" 500; Key "{ENTER}" 7000; Shot "p-notes" $null
-[void][W]::SetCursorPos(500, 380); Start-Sleep -Seconds 1; Shot "q-notes-mouse" $null
-Key "{ESC}" 700; Key "w" 6000; $pic = [W]::Find("#"); [void][W]::MoveWindow($pic, 0, 0, 1024, 728, $true); Start-Sleep -Seconds 2
-ClickAbs 868 53; Start-Sleep -Seconds 6; Shot "r-comments" $null
-Write-Output ("windows: " + [W]::Titles())
+Write-Output "=== options"
+Key "^p" 4000; $opt = [W]::Find("Options"); [void][W]::MoveWindow($opt, 10, 5, 1000, 720, $true); Start-Sleep -Seconds 1
+Key "{DOWN}"; Key "{DOWN}"; Key "{RIGHT}"; Key "{DOWN 8}" 1500; Shot "e-format" $null
+Key "{ESC}" 900
 Get-ChildItem run/logs, run/main.log -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { "LOG $($_.FullName)"; Get-Content $_.FullName | Select-String "Error|Warning|Video|multimedia|ffmpeg|audio" | Select-Object -Last 70 | ForEach-Object { $l = $_.ToString(); $l.Substring(0, [Math]::Min(300, $l.Length)) } }
 Get-CimInstance Win32_SoundDevice | ForEach-Object { "SOUND $($_.Name)" }
 Get-CimInstance Win32_VideoController | ForEach-Object { "GPU $($_.Name)" }
-Get-ChildItem $env:TEMP -Recurse -Include *.mp4,*.webm -ErrorAction SilentlyContinue | ForEach-Object { "$($_.FullName) $($_.Length): " + (& run/ffprobe.exe -v error -show_entries stream=codec_name,pix_fmt,width,height -of csv=p=0 $_.FullName) }
+Get-ChildItem $env:TEMP -Recurse -Include *.mp4,*.webm -ErrorAction SilentlyContinue | ForEach-Object { "$($_.FullName) $($_.Length): " + (& "C:/my tools/ffmpeg/bin/ffprobe.exe" -v error -show_entries stream=codec_name,pix_fmt,width,height -of csv=p=0 $_.FullName) }
 Get-Process Grabber -ErrorAction SilentlyContinue | Stop-Process -Force
 exit 0
