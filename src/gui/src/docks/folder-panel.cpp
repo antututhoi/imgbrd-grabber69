@@ -54,7 +54,11 @@ class FolderTree : public QTreeWidget
 		std::function<bool(const QTreeWidgetItem*)> onPath; // this folder is the destination, or has it inside
 
 		static QColor pathColor()
-		{ return mixColors(uiColors().surf, uiColors().accent, 0.68); }
+		{
+			const UiColors &c = uiColors();
+			const bool light = c.surf.lightness() > c.text.lightness(); // a mix with white would be hard to read
+			return light ? mixColors(c.accent, c.text, 0.35) : mixColors(c.surf, c.accent, 0.68);
+		}
 
 	protected:
 		void drawBranches(QPainter *painter, const QRect &rect, const QModelIndex &index) const override
