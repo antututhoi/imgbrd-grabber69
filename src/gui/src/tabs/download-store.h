@@ -105,7 +105,7 @@ class DownloadStore : public QAbstractTableModel
 		QList<Entry> m_entries; // the newest first
 		int m_nextId = 1;
 		int m_active = 0;
-		int m_converting = 0, m_converted = 0, m_notConverted = 0; // MP4: percent of the current file, files of this session
+		int m_converting = 0, m_converted = 0, m_notConverted = 0, m_batchDone = 0; // MP4: percent of the current file, files of this session
 		QStringList m_conversionErrors;
 		QTimer *m_timer;
 };

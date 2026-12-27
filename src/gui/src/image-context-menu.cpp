@@ -6,6 +6,7 @@
 #include <QFontMetrics>
 #include <QSettings>
 #include "external/mp4-converter.h"
+#include "external/picture-converter.h"
 #include "extras69.h"
 #include "functions.h"
 #include "helpers.h"
@@ -30,10 +31,12 @@ ImageContextMenu::ImageContextMenu(Profile *profile, DownloadQueue *downloadQueu
 		addAction(menuIcon69("saveAs"), Shortcuts::instance()->menuText(tr("Save as..."), "wall.saveAs"), this, [this]() { ImageActions::saveAs(m_profile, m_downloadQueue, m_image, parentWidget(), m_watcher); });
 		addFolders();
 	}
-	if (!m_files.isEmpty() && Mp4Converter::isMoving(m_files.first())) {
+	const auto pictures = PictureConverter::Options::read(m_settings);
+	const bool moving = !m_files.isEmpty() && Mp4Converter::isMoving(m_files.first());
+	if (moving || (!m_files.isEmpty() && PictureConverter::hasWork(m_files.first(), pictures))) {
 		const QString file = m_files.first();
 		const QString md5 = m_image->md5();
-		addAction(menuIcon69("play"), tr("Convert the file to MP4"), this, [file, md5]() { Mp4Converter::instance()->add({ file, md5, {}, nullptr }); });
+		addAction(menuIcon69(moving ? "play" : "image"), moving ? tr("Convert the file to MP4") : (pictures.type == QLatin1String("jpg") ? tr("Convert the file to JPG") : tr("Convert the file to WebP")), this, [file, md5]() { Mp4Converter::instance()->add({ file, md5, {}, nullptr }); });
 	}
 	if (!m_files.isEmpty()) {
 		addAction(menuIcon69("trash"), tr("Delete the downloaded file"), this, [this]() {

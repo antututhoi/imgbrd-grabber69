@@ -15,9 +15,12 @@
 #include <QSaveFile>
 #include <QSettings>
 #include <QTemporaryDir>
+#include <QThread>
 #include <QThreadPool>
+#include <QTimer>
 #include <utility>
 #include "external/ffmpeg.h"
+#include "external/picture-converter.h"
 #include "functions.h"
 #include "logger.h"
 #include "models/profile.h"
@@ -52,7 +55,23 @@ Mp4Converter *Mp4Converter::instance()
 
 Mp4Converter::Mp4Converter(QObject *parent)
 	: QObject(parent)
-{}
+{
+	// Not for every single file of a big folder
+	m_rememberTimer = new QTimer(this);
+	m_rememberTimer->setSingleShot(true);
+	m_rememberTimer->setInterval(700);
+	connect(m_rememberTimer, &QTimer::timeout, this, &Mp4Converter::remember);
+}
+
+QString Mp4Converter::key(const QString &path)
+{
+	const QString clean = QDir::cleanPath(QDir::fromNativeSeparators(path));
+	#ifdef Q_OS_WIN
+		return clean.toLower();
+	#else
+		return clean;
+	#endif
+}
 
 
 static bool isVideoFile(const QString &path)
@@ -91,6 +110,13 @@ static QString animatedKind(const QString &path)
 		return QStringLiteral("avif");
 	}
 	return {};
+}
+
+// Without opening it: these files are pictures, or GIF and others which are quickly done
+static bool isStillName(const QString &path)
+{
+	static const QStringList names { "jpg", "jpeg", "jfif", "png", "bmp", "tif", "tiff", "tga" };
+	return names.contains(QFileInfo(path).suffix().toLower());
 }
 
 bool Mp4Converter::isMoving(const QString &path)
@@ -260,11 +286,11 @@ static QString withThumbnail(const QString &video, const QString &folder, qint64
 }
 
 // A name which no other file has
-static QString freeName(const QString &base)
+static QString freeName(const QString &base, const QString &extension = QStringLiteral("mp4"))
 {
-	QString path = base + ".mp4";
+	QString path = base + "." + extension;
 	for (int i = 2; QFile::exists(path); ++i) {
-		path = QStringLiteral("%1 (%2).mp4").arg(base).arg(i);
+		path = QStringLiteral("%1 (%2).").arg(base).arg(i) + extension;
 	}
 	return path;
 }
@@ -610,6 +636,32 @@ Mp4Converter::Result Mp4Converter::convert(const Job &job, const Options &option
 }
 
 
+QString Mp4Converter::putNextTo(const QString &made, const QString &original, const QString &extension, bool keepOriginal, QString *error)
+{
+	static QMutex mutex; // two pictures can want the same name
+	QMutexLocker locker(&mutex);
+	const QFileInfo info(original);
+	const QDateTime date = info.lastModified();
+	const QString target = freeName(info.path() + "/" + info.completeBaseName(), extension), part = target + ".part";
+	QFile::remove(part);
+	if (!QFile::copy(made, part) || !sameContent(made, part)) {
+		QFile::remove(part);
+		*error = QStringLiteral("The new file could not be written in %1").arg(QDir::toNativeSeparators(info.path()));
+		return QString();
+	}
+	if (!QFile::rename(part, target)) {
+		QFile::remove(part);
+		*error = QStringLiteral("The new file could not take its place: %1").arg(QDir::toNativeSeparators(target));
+		return QString();
+	}
+	setFileCreationDate(target, date);
+	if (!keepOriginal) {
+		QFile::remove(original);
+	}
+	return QDir::toNativeSeparators(target);
+}
+
+
 void Mp4Converter::setBackground(Profile *profile)
 {
 	m_profile = profile;
@@ -626,6 +678,7 @@ void Mp4Converter::setBackground(Profile *profile)
 			job.frames.append({ frame.toArray()[0].toString(), frame.toArray()[1].toInt() });
 		}
 		if (!job.path.isEmpty()) {
+			m_waiting.insert(key(job.path));
 			m_jobs.append(job);
 		}
 	}
@@ -640,12 +693,7 @@ int Mp4Converter::count() const
 
 bool Mp4Converter::isWaiting(const QString &path) const
 {
-	for (const Job &job : m_jobs) {
-		if (QFileInfo(job.path) == QFileInfo(path)) {
-			return true;
-		}
-	}
-	return false;
+	return m_waiting.contains(key(path));
 }
 
 void Mp4Converter::remember() const
@@ -675,53 +723,81 @@ void Mp4Converter::add(const Job &job)
 	if (isWaiting(job.path)) {
 		return;
 	}
+	m_waiting.insert(key(job.path));
 	m_jobs.append(job);
-	remember();
+	if (!m_rememberTimer->isActive()) {
+		m_rememberTimer->start();
+	}
 	emit added(job.path);
 	next();
 }
 
+int Mp4Converter::pictureLanes()
+{ return qBound(1, QThread::idealThreadCount() / 2, 4); }
+
+// One video at a time, FFmpeg already uses the whole processor for it. Pictures don't wait for videos.
 void Mp4Converter::next()
 {
-	if (m_running || m_jobs.isEmpty() || m_profile == nullptr || m_stop) {
+	if (m_profile == nullptr || m_stop) {
 		return;
 	}
-	m_running = true;
-	const Job job = m_jobs.first();
-	const Options options = Options::read(m_profile->getSettings());
-	emit progress(job.path, 0);
-	QThreadPool::globalInstance()->start([this, job, options]() {
-		const Result result = convert(job, options, [this, job](int percent) {
-			QMetaObject::invokeMethod(this, [this, job, percent]() { emit progress(job.path, percent); }, Qt::QueuedConnection);
-		}, &m_stop);
-		QMetaObject::invokeMethod(this, [this, job, result]() { done(job, result); }, Qt::QueuedConnection);
-	});
+	const QSettings *settings = m_profile->getSettings();
+	int videos = 0, pictures = 0;
+	for (const Job &job : qAsConst(m_jobs)) {
+		if (m_running.contains(job.path)) {
+			(isStillName(job.path) ? pictures : videos)++;
+		}
+	}
+	const QList<Job> jobs = m_jobs;
+	for (const Job &job : jobs) {
+		const bool picture = isStillName(job.path);
+		if (m_running.contains(job.path) || (picture ? pictures >= pictureLanes() : videos >= 1)) {
+			if (videos >= 1 && pictures >= pictureLanes()) {
+				break;
+			}
+			continue;
+		}
+		(picture ? pictures : videos)++;
+		m_running.append(job.path);
+		emit progress(job.path, 0);
+		const Options options = Options::read(settings);
+		const auto pictureOptions = PictureConverter::Options::read(settings);
+		QThreadPool::globalInstance()->start([this, job, options, pictureOptions]() {
+			const Result result = PictureConverter::isStill(job.path) ? PictureConverter::convert(job.path, pictureOptions) : convert(job, options, [this, job](int percent) {
+				QMetaObject::invokeMethod(this, [this, job, percent]() { emit progress(job.path, percent); }, Qt::QueuedConnection);
+			}, &m_stop);
+			QMetaObject::invokeMethod(this, [this, job, result]() { done(job, result); }, Qt::QueuedConnection);
+		});
+	}
 }
 
 void Mp4Converter::done(const Job &job, const Result &result)
 {
-	m_running = false;
-	if (m_stop || m_profile == nullptr) {
+	m_running.removeAll(job.path);
+	if (m_profile == nullptr || (m_stop && !result.ok)) {
 		return; // goes on the next time
 	}
-	if (!m_jobs.isEmpty()) {
-		m_jobs.removeFirst();
+	m_jobs.removeIf([&job](const Job &other) { return other.path == job.path; });
+	m_waiting.remove(key(job.path));
+	if (m_stop) {
+		remember();
+	} else if (!m_rememberTimer->isActive()) {
+		m_rememberTimer->start();
 	}
-	remember();
 
 	if (result.ok) {
-		log(QStringLiteral("[MP4] `%1` is now `%2` (%3)").arg(job.path, result.path, result.encoder), Logger::Info);
+		log(QStringLiteral("[Convert] `%1` is now `%2` (%3)").arg(job.path, result.path, result.encoder), Logger::Info);
 		if (!job.md5.isEmpty()) {
 			if (!QFile::exists(job.path)) {
 				m_profile->removeMd5(job.md5, job.path);
 			}
 			m_profile->addMd5(job.md5, result.path);
 		}
-		if (job.after != nullptr) {
-			job.after(result.path);
-		}
 	} else if (!result.error.isEmpty()) {
-		log(QStringLiteral("[MP4] `%1` stays as it is: %2").arg(job.path, result.error), Logger::Error);
+		log(QStringLiteral("[Convert] `%1` stays as it is: %2").arg(job.path, result.error), result.picture ? Logger::Info : Logger::Error);
+	}
+	if (job.after != nullptr && QFile::exists(result.path)) {
+		job.after(result.path); // also when it is still the original
 	}
 	emit finished(job.path, result);
 	next();
@@ -732,4 +808,9 @@ void Mp4Converter::stop()
 {
 	m_stop = true;
 	QThreadPool::globalInstance()->waitForDone(8000);
+	QCoreApplication::sendPostedEvents(this, QEvent::MetaCall); // what was just finished
+	m_rememberTimer->stop();
+	if (m_profile != nullptr) {
+		remember();
+	}
 }

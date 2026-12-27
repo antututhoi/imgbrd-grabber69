@@ -3,10 +3,13 @@
 #include "settings/options-window.h"
 #include "settings/extras-page.h"
 #include "settings/mp4-group.h"
+#include "settings/picture-group.h"
 #include "settings/shortcuts-page.h"
 #include "shortcuts/shortcuts.h"
 #include "extras69.h"
 #include "ui/ui-colors.h"
+#include <QAbstractSlider>
+#include <QAbstractSpinBox>
 #include <QButtonGroup>
 #include <QColorDialog>
 #include <QHBoxLayout>
@@ -68,6 +71,20 @@ void disableItem(QComboBox *combo, int index, const QString &toolTip = {}, bool 
 		item->setToolTip(toolTip);
 	}
 }
+
+class WheelGuard : public QObject
+{
+	public:
+		using QObject::QObject;
+		bool eventFilter(QObject *watched, QEvent *event) override
+		{
+			if (event->type() == QEvent::Wheel) {
+				event->ignore(); // goes on to the page
+				return true;
+			}
+			return QObject::eventFilter(watched, event);
+		}
+};
 
 OptionsWindow::OptionsWindow(Profile *profile, QWidget *parent)
 	: OptionsWindow(profile, new ThemeLoader(savePath("themes/", true, false), profile->getSettings(), parent), parent)
@@ -191,6 +208,8 @@ OptionsWindow::OptionsWindow(Profile *profile, ThemeLoader *themeLoader, QWidget
 	// 69: one switch for everything that moves, above the original conversions
 	m_mp4Group = new Mp4Group(settings, this);
 	static_cast<QFormLayout*>(ui->pageFormatConversion->layout())->insertRow(2, m_mp4Group);
+	m_pictureGroup = new PictureGroup(settings, this);
+	static_cast<QFormLayout*>(ui->pageFormatConversion->layout())->insertRow(3, m_pictureGroup);
 	{
 		// The page is too long for a small screen now
 		auto *content = new QWidget();
@@ -201,15 +220,28 @@ OptionsWindow::OptionsWindow(Profile *profile, ThemeLoader *themeLoader, QWidget
 		scroll->setWidgetResizable(true);
 		scroll->setFrameShape(QFrame::NoFrame);
 		scroll->setWidget(content);
+		// The wheel is only for the page: it must not change the codec or the quality on its way
+		auto *guard = new WheelGuard(this);
+		for (QWidget *widget : content->findChildren<QWidget*>()) {
+			if (qobject_cast<QComboBox*>(widget) != nullptr || qobject_cast<QAbstractSpinBox*>(widget) != nullptr || qobject_cast<QAbstractSlider*>(widget) != nullptr) {
+				widget->installEventFilter(guard);
+			}
+		}
 		auto *outer = new QVBoxLayout(ui->pageFormatConversion);
 		outer->setContentsMargins(0, 0, 0, 0);
 		outer->addWidget(scroll);
 	}
-	auto useOld = [this]() {
+	settings->beginGroup("Save/ImageConversion");
+	const bool hasImageRules = !settings->childGroups().isEmpty();
+	settings->endGroup();
+	auto useOld = [this, hasImageRules]() {
 		ui->groupConversionVideo->setVisible(!m_mp4Group->isOn());
 		ui->groupConversionUgoira->setVisible(!m_mp4Group->isOn());
+		// Its own rules go first, so they are never hidden
+		ui->groupConversionImage->setVisible(!m_pictureGroup->isOn() || hasImageRules);
 	};
 	connect(m_mp4Group, &Mp4Group::changed, this, useOld);
+	connect(m_pictureGroup, &PictureGroup::changed, this, useOld);
 	connect(m_mp4Group, &Mp4Group::ffmpegFound, this, [this](const QString &version) {
 		m_ffmpegVersion = version;
 		ui->labelConversionFFmpegVersion->setText(version);
@@ -291,7 +323,7 @@ OptionsWindow::OptionsWindow(Profile *profile, ThemeLoader *themeLoader, QWidget
 	});
 	watcher->setFuture(future);
 
-	ui->lineMetadataExiftoolExtensions->setText(settings->value("Save/MetadataExiftoolExtensions", "jpg jpeg png gif mp4").toString());
+	ui->lineMetadataExiftoolExtensions->setText(settings->value("Save/MetadataExiftoolExtensions", "jpg jpeg png gif mp4 webp").toString());
 	ui->checkMetadataExiftoolClear->setChecked(settings->value("Save/MetadataExiftoolClear", false).toBool());
 	ui->checkMetadataExiftoolKeepColorProfile->setChecked(settings->value("Save/MetadataExiftoolKeepColorProfile", true).toBool());
 	const QList<QPair<QString, QString>> metadataExiftool = getMetadataExiftool(settings);
@@ -1407,6 +1439,7 @@ void OptionsWindow::save()
 	m_extrasPage->save(); // 69
 	m_shortcutsPage->save();
 	m_mp4Group->save();
+	m_pictureGroup->save();
 
 	// Theme settings
 	const QString theme = ui->comboTheme->currentText();

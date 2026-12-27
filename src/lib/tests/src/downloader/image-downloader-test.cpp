@@ -77,6 +77,7 @@ TEST_CASE("ImageDownloader")
 
 	const QScopedPointer<Profile> pProfile(makeProfile());
 	auto *profile = pProfile.data();
+	profile->getSettings()->setValue("Save/Picture/enabled", false); // the files keep their type here
 	profile->getSettings()->setValue("Save/headerDetection", false); // Necessary because the fake file is a PNG
 
 	Site *site = profile->getSites().value("danbooru.donmai.us");

@@ -6,6 +6,7 @@
 #include <QSettings>
 #include <QTimer>
 #include <QtConcurrent>
+#include "external/picture-converter.h"
 #include "downloader/download-queue.h"
 #include "downloader/image-downloader.h"
 #include "extras69.h"
@@ -109,7 +110,7 @@ DownloadStore::State DownloadStore::state(int id) const
 bool DownloadStore::canConvert(int id) const
 {
 	const Entry *entry = entryOf(id);
-	return entry != nullptr && !entry->path.isEmpty() && entry->converting < 0 && Mp4Converter::isMoving(entry->path);
+	return entry != nullptr && !entry->path.isEmpty() && entry->converting < 0 && (Mp4Converter::isMoving(entry->path) || PictureConverter::hasWork(entry->path, PictureConverter::Options::read(m_profile->getSettings())));
 }
 
 
@@ -118,7 +119,7 @@ QString DownloadStore::text(const Mp4Converter::FileInfo &info)
 	static const QHash<QString, QString> codecs { { "av1", "AV1" }, { "hevc", "H.265" }, { "h264", "H.264" }, { "vp8", "VP8" }, { "vp9", "VP9" } };
 	QStringList parts;
 	if (!info.type.isEmpty()) {
-		parts.append(info.type.toUpper() + (info.codec.isEmpty() || info.type == QLatin1String("gif") ? QString() : " " + codecs.value(info.codec, info.codec.toUpper())));
+		parts.append((info.type == QLatin1String("webp") ? QStringLiteral("WebP") : info.type.toUpper()) + (info.codec.isEmpty() || info.type == QLatin1String("gif") ? QString() : " " + codecs.value(info.codec, info.codec.toUpper())));
 	}
 	if (info.width > 0 && info.height > 0) {
 		parts.append(QStringLiteral("%1 × %2").arg(info.width).arg(info.height));
@@ -294,7 +295,8 @@ double DownloadStore::totalRatio() const
 	if (!busy) {
 		return -1;
 	}
-	return count > 0 ? done / count : m_converting / 100.0;
+	const int conversions = Mp4Converter::instance()->count(); // only a folder
+	return count > 0 ? done / count : (m_batchDone + m_converting / 100.0) / qMax(1, m_batchDone + conversions);
 }
 
 int DownloadStore::failedCount() const
@@ -335,10 +337,10 @@ QString DownloadStore::summary() const
 		parts.append(tr("%1/s").arg(formatFilesize(speed)));
 	}
 	if (conversions > 0) {
-		parts.append(tr("%1 to convert to MP4").arg(conversions) + (m_converting > 0 ? QStringLiteral(" (%1 %)").arg(m_converting) : QString()));
+		parts.append(tr("%1 to convert").arg(conversions) + (m_converting > 0 ? QStringLiteral(" (%1 %)").arg(m_converting) : QString()));
 	}
 	if (m_converted > 0) {
-		parts.append(tr("%1 converted to MP4").arg(m_converted));
+		parts.append(tr("%1 converted").arg(m_converted));
 	}
 	if (m_notConverted > 0) {
 		parts.append(m_notConverted == 1 ? tr("1 original kept") : tr("%1 originals kept").arg(m_notConverted));
@@ -354,6 +356,7 @@ void DownloadStore::updateSummary()
 	}
 	m_active = active;
 	if (active == 0 && Mp4Converter::instance()->count() == 0) {
+		m_batchDone = 0;
 		for (Entry &entry : m_entries) {
 			entry.inBatch = false; // the next progress bar starts at zero
 		}
@@ -543,9 +546,10 @@ void DownloadStore::readFile(int id)
 void DownloadStore::conversion(const QString &path, int percent, const Mp4Converter::Result &result)
 {
 	const QFileInfo file(path);
+	const QString key = Mp4Converter::key(path);
 	const bool done = percent < 0;
 	for (Entry &entry : m_entries) {
-		if (entry.path.isEmpty() || QFileInfo(entry.path) != file) {
+		if (entry.path.isEmpty() || Mp4Converter::key(entry.path) != key) {
 			continue;
 		}
 		entry.converting = percent;
@@ -575,8 +579,11 @@ void DownloadStore::conversion(const QString &path, int percent, const Mp4Conver
 		}
 		changed(entry.id);
 	}
-	m_converting = qMax(0, percent);
+	if (percent > 0 || (done && !result.picture)) {
+		m_converting = qMax(0, percent); // of the video
+	}
 	if (done) {
+		m_batchDone++;
 		if (result.ok) {
 			m_converted++;
 		} else if (!result.error.isEmpty()) {

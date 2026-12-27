@@ -71,6 +71,7 @@ class MainWindow : public QMainWindow, public ShortcutHost
 		void optionsClosed();
 		void restart(); // 69
 		void convertFolder(); // 69
+		void convertPictureFolder();
 		void saveSession(); // 69: tabs, layout, downloads list...
 		void aboutAuthor();
 		void aboutWebsite();

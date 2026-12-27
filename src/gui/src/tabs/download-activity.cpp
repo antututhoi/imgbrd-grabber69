@@ -492,7 +492,7 @@ void DownloadActivity::contextMenu(const QPoint &global)
 		}
 	}
 	if (convert) {
-		menu->addAction(menuIcon69("play"), tr("Convert to MP4"), this, [this, ids]() {
+		menu->addAction(menuIcon69("play"), tr("Convert"), this, [this, ids]() {
 			for (int id : ids) {
 				m_store->convert(id);
 			}

@@ -149,6 +149,7 @@ class OptionsWindow : public QDialog
 		class ExtrasPage *m_extrasPage = nullptr; // 69
 		class ShortcutsPage *m_shortcutsPage = nullptr;
 		class Mp4Group *m_mp4Group = nullptr;
+		class PictureGroup *m_pictureGroup = nullptr;
 		QTreeWidgetItem *m_shortcutsItem = nullptr;
 		Ui::OptionsWindow *ui;
 		Profile *m_profile;

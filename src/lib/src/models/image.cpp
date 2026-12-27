@@ -16,6 +16,7 @@
 #include "external/ffmpeg.h"
 #include "external/image-magick.h"
 #include "external/mp4-converter.h"
+#include "external/picture-converter.h"
 #include "favorite.h"
 #include "filename/filename.h"
 #include "filtering/tag-filter-list.h"
@@ -947,12 +948,23 @@ QString Image::postSaving(const QString &originalPath, Size size, bool addMd5, b
 		ext = getExtension(path);
 	}
 
-	// Metadata
-	const QString finalExt = toMp4Later ? QStringLiteral("mp4") : ext;
+	// 69: still pictures become WebP files, when the list of conversions above has nothing else for them
+	const bool toPicture = !toMp4 && targetImgExt.isEmpty() && PictureConverter::isEnabled(m_settings) && PictureConverter::hasWork(path, PictureConverter::Options::read(m_settings));
+	const bool later = toMp4Later || (toPicture && Mp4Converter::instance()->isBackground());
+	if (toPicture && !later) {
+		const auto result = PictureConverter::convert(path, PictureConverter::Options::read(m_settings));
+		if (!result.error.isEmpty()) {
+			log(QStringLiteral("[Convert] `%1` stays as it is: %2").arg(path, result.error), Logger::Info);
+		}
+		path = result.path;
+		ext = getExtension(path);
+	}
+
+	// Metadata (the type of the file is only known when it is written)
 	#ifdef WIN_FILE_PROPS
 		QList<QPair<QString, QString>> properties;
 		const QStringList exts = m_settings->value("Save/MetadataPropsysExtensions", "jpg jpeg mp4").toString().split(' ', Qt::SkipEmptyParts);
-		const bool useProperties = exts.isEmpty() || exts.contains(finalExt);
+		const bool useProperties = exts.isEmpty() || exts.contains(ext) || (later && (exts.contains("mp4") || exts.contains("webp")));
 		const bool clearProperties = m_settings->value("Save/MetadataPropsysClear", false).toBool();
 		if (useProperties) {
 			for (const auto &pair : getMetadataPropsys(m_settings)) {
@@ -964,8 +976,8 @@ QString Image::postSaving(const QString &originalPath, Size size, bool addMd5, b
 		}
 	#endif
 	QMap<QString, QString> metadata;
-	const QStringList exiftoolExts = m_settings->value("Save/MetadataExiftoolExtensions", "jpg jpeg png gif mp4").toString().split(' ', Qt::SkipEmptyParts);
-	if (exiftoolExts.isEmpty() || exiftoolExts.contains(finalExt)) {
+	const QStringList exiftoolExts = m_settings->value("Save/MetadataExiftoolExtensions", "jpg jpeg png gif mp4 webp").toString().split(' ', Qt::SkipEmptyParts);
+	if (exiftoolExts.isEmpty() || exiftoolExts.contains(ext) || later) {
 		const auto metadataExiftool = getMetadataExiftool(m_settings);
 		for (const auto &pair : metadataExiftool) {
 			const QStringList values = Filename(pair.second).path(*this, m_profile, "", 0, Filename::Complex);
@@ -977,14 +989,15 @@ QString Image::postSaving(const QString &originalPath, Size size, bool addMd5, b
 	Profile *profile = m_profile;
 	const auto writeMetadata = [=](const QString &file) {
 		#ifdef WIN_FILE_PROPS
-			if (useProperties && clearProperties) {
+			const bool fits = useProperties && (exts.isEmpty() || exts.contains(getExtension(file)));
+			if (fits && clearProperties) {
 				clearAllWindowsProperties(file);
 			}
-			for (const auto &pair : properties) {
+			for (const auto &pair : fits ? properties : QList<QPair<QString, QString>>()) {
 				setWindowsProperty(file, pair.first, pair.second);
 			}
 		#endif
-		if (!metadata.isEmpty()) {
+		if (!metadata.isEmpty() && (exiftoolExts.isEmpty() || exiftoolExts.contains(getExtension(file)))) {
 			static const QMap<QString, Exiftool::SidecarFile> sidecarFileMapping {
 				{"no", Exiftool::SidecarFile::No},
 				{"on_error", Exiftool::SidecarFile::OnError},
@@ -1004,7 +1017,7 @@ QString Image::postSaving(const QString &originalPath, Size size, bool addMd5, b
 			);
 		}
 	};
-	if (!toMp4Later) {
+	if (!later) {
 		writeMetadata(path);
 	}
 
@@ -1013,7 +1026,7 @@ QString Image::postSaving(const QString &originalPath, Size size, bool addMd5, b
 	}
 
 	setSavePath(path, size);
-	if (toMp4Later) {
+	if (later) {
 		Mp4Converter::instance()->add({ path, addMd5 ? md5() : QString(), ugoiraFrames, writeMetadata });
 	}
 	return path;

@@ -1,5 +1,6 @@
 #include "downloader/image-downloader.h"
 #include <QDir>
+#include <QFileInfo>
 #include <QFile>
 #include <QImageReader>
 #include <QSettings>
@@ -245,6 +246,27 @@ void ImageDownloader::loadedSave(Image::LoadTagsResult result)
 			if (!QFile::exists(path)) {
 				allExists = false;
 				break;
+			}
+		}
+		// 69: a file which was converted has another ending now (a.jpg -> a.webp)
+		if (!allExists && !m_image->md5().isEmpty()) {
+			const QStringList known = m_profile->md5Exists(m_image->md5());
+			QStringList converted;
+			for (const QString &path : qAsConst(m_paths)) {
+				const QFileInfo wanted(path);
+				for (const QString &file : known) {
+					const QFileInfo info(file);
+					static const QStringList endings { "webp", "jpg", "mp4" };
+					if (endings.contains(info.suffix()) && info.completeBaseName() == wanted.completeBaseName() && QDir(info.path()) == QDir(wanted.path()) && info.exists()) {
+						converted.append(file);
+						break;
+					}
+				}
+			}
+			if (converted.count() == m_paths.count()) {
+				log(QStringLiteral("File already exists: `%1`").arg(converted.first()), Logger::Info);
+				emit saved(m_image, makeResult(converted, Image::SaveResult::AlreadyExistsDisk));
+				return;
 			}
 		}
 		if (allExists) {

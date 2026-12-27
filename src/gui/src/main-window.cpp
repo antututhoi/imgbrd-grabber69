@@ -40,6 +40,7 @@
 #include "downloader/download-query-image.h"
 #include "downloader/download-queue.h"
 #include "external/mp4-converter.h"
+#include "external/picture-converter.h"
 #include "filename/filename.h"
 #include "functions.h"
 #include "helpers.h"
@@ -334,6 +335,9 @@ void MainWindow::init(const QStringList &args, const QMap<QString, QString> &par
 	auto *convertAction = new QAction(tr("Convert a folder to MP4..."), this);
 	ui->menuOutils->insertAction(ui->actionTagLoader, convertAction);
 	connect(convertAction, &QAction::triggered, this, &MainWindow::convertFolder);
+	auto *convertPictures = new QAction(tr("Convert a folder of pictures..."), this);
+	ui->menuOutils->insertAction(ui->actionTagLoader, convertPictures);
+	connect(convertPictures, &QAction::triggered, this, &MainWindow::convertPictureFolder);
 
 	// "File" actions to load/save downloads list
 	connect(ui->actionSaveDownloadsList, &QAction::triggered, m_downloadsTab, &DownloadsTab::saveFile);
@@ -1522,6 +1526,49 @@ void MainWindow::convertFolder()
 			const QString file = it.next();
 			const bool converted = keep && it.fileInfo().suffix().toLower() != QLatin1String("mp4") && QFile::exists(it.fileInfo().path() + "/" + it.fileInfo().completeBaseName() + ".mp4"); // the last time
 			if (!converted && Mp4Converter::hasWork(file, options)) {
+				files.append(QDir::toNativeSeparators(file));
+			}
+		}
+		return files;
+	}));
+}
+
+// JPG, PNG and others which are already on the disk
+void MainWindow::convertPictureFolder()
+{
+	const QString folder = QFileDialog::getExistingDirectory(this, tr("Convert a folder of pictures"), m_settings->value("Save/path").toString());
+	if (folder.isEmpty()) {
+		return;
+	}
+	const auto options = PictureConverter::Options::read(m_settings);
+	const QString name = options.type == QLatin1String("jpg") ? QStringLiteral("JPG") : QStringLiteral("WebP");
+	auto *watcher = new QFutureWatcher<QStringList>(this);
+	connect(watcher, &QFutureWatcher<QStringList>::finished, this, [this, watcher, options, name]() {
+		watcher->deleteLater();
+		QApplication::restoreOverrideCursor();
+		const QStringList files = watcher->result();
+		if (files.isEmpty()) {
+			QMessageBox::information(this, tr("Convert to %1").arg(name), tr("There are no pictures to convert in this folder."));
+			return;
+		}
+		const QString question = (files.count() == 1 ? tr("Convert 1 picture to %1?").arg(name) : tr("Convert %1 pictures to %2, also in the folders inside?").arg(files.count()).arg(name))
+			+ "\n\n" + (options.quality == PictureConverter::lossless && options.type == QLatin1String("webp") ? tr("Quality: lossless.") : tr("Quality: %1.").arg(options.quality))
+			+ "\n\n" + (options.keepOriginal ? tr("The original files stay there.") : tr("An original file is only deleted when the new file is smaller and opens correctly. This can be changed in Options > Save > Format conversion."));
+		if (QMessageBox::question(this, tr("Convert to %1").arg(name), question, QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes) {
+			for (const QString &file : files) {
+				Mp4Converter::instance()->add({ file, QString(), {}, nullptr });
+			}
+			ui->tabWidget->setCurrentWidget(m_downloadsTab);
+		}
+	});
+	QApplication::setOverrideCursor(Qt::BusyCursor);
+	watcher->setFuture(QtConcurrent::run([folder, options]() {
+		QStringList files;
+		QDirIterator it(folder, { "*.jpg", "*.jpeg", "*.jfif", "*.png", "*.bmp", "*.tif", "*.tiff", "*.tga" }, QDir::Files, QDirIterator::Subdirectories);
+		while (it.hasNext()) {
+			const QString file = it.next();
+			const bool converted = options.keepOriginal && QFile::exists(it.fileInfo().path() + "/" + it.fileInfo().completeBaseName() + "." + options.type); // the last time
+			if (!converted && PictureConverter::hasWork(file, options)) {
 				files.append(QDir::toNativeSeparators(file));
 			}
 		}
