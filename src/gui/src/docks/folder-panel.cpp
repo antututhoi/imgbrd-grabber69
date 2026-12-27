@@ -8,11 +8,14 @@
 #include <QFileInfo>
 #include <QFutureWatcher>
 #include <QHBoxLayout>
+#include <QHeaderView>
 #include <QInputDialog>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QMenu>
 #include <QMessageBox>
+#include <QPainter>
+#include <QPainterPath>
 #include <QPushButton>
 #include <QScrollBar>
 #include <QSettings>
@@ -25,6 +28,7 @@
 #include <QVBoxLayout>
 #include <QtConcurrent>
 #include <algorithm>
+#include <functional>
 #include "image-actions.h"
 #include "shortcuts/shortcuts.h"
 #include "ui/ui-colors.h"
@@ -40,6 +44,89 @@ static const char *PINNED = "Extras/pinnedFolders";
 
 static QString clean(const QString &path)
 { return path.isEmpty() ? QString() : QDir::cleanPath(QDir::fromNativeSeparators(path)); }
+
+
+// The style draws the selection once for every level of the tree, which looks like columns. So the lines are drawn here.
+class FolderTree : public QTreeWidget
+{
+	public:
+		using QTreeWidget::QTreeWidget;
+		std::function<bool(const QTreeWidgetItem*)> onPath; // this folder is the destination, or has it inside
+
+		static QColor pathColor()
+		{ return mixColors(uiColors().surf, uiColors().accent, 0.68); }
+
+	protected:
+		void drawBranches(QPainter *painter, const QRect &rect, const QModelIndex &index) const override
+		{
+			const QTreeWidgetItem *item = itemFromIndex(index);
+			if (item == nullptr || onPath == nullptr) {
+				return;
+			}
+			const UiColors &c = uiColors();
+			const QColor normal = mixColors(c.surf, c.text, 0.26), marked = pathColor();
+			const qreal step = indentation();
+			const qreal top = rect.top(), bottom = rect.bottom() + 1, middle = qRound((top + bottom) / 2.0) + 0.5;
+			const qreal gap = 6.5; // room for the arrow
+			painter->save();
+			painter->fillRect(rect, c.surf); // only the name is highlighted
+			auto line = [painter, &normal, &marked](qreal x1, qreal y1, qreal x2, qreal y2, bool path) {
+				painter->setPen(QPen(path ? marked : normal, path ? 1.6 : 1.0));
+				painter->drawLine(QPointF(x1, y1), QPointF(x2, y2));
+			};
+
+			// From the folder itself to the root: every level has one column
+			const bool arrow = item->childCount() > 0 || item->childIndicatorPolicy() == QTreeWidgetItem::ShowIndicator;
+			const qreal own = rect.right() + 1 - step / 2.0;
+			qreal x = own - step;
+			for (const QTreeWidgetItem *at = item; at->parent() != nullptr; at = at->parent(), x -= step) {
+				const QTreeWidgetItem *parent = at->parent();
+				const int row = parent->indexOfChild(const_cast<QTreeWidgetItem*>(at));
+				const bool last = row == parent->childCount() - 1;
+				int target = -1; // the child which leads to the destination
+				if (onPath(parent)) {
+					for (int i = 0; i < parent->childCount() && target < 0; ++i) {
+						target = onPath(parent->child(i)) ? i : -1;
+					}
+				}
+				const qreal px = qRound(x) + 0.5;
+				if (at == item) {
+					if (!last) {
+						line(px, middle, px, bottom, target > row);
+					}
+					line(px, top, px, middle, target >= row);
+					line(px, middle, arrow ? own - gap : own + step / 2.0 - 1, middle, target == row);
+				} else if (!last) {
+					line(px, top, px, bottom, target > row);
+				}
+			}
+			const bool path = onPath(item);
+			if (item->isExpanded() && item->childCount() > 0) {
+				bool inside = false;
+				for (int i = 0; i < item->childCount() && path && !inside; ++i) {
+					inside = onPath(item->child(i));
+				}
+				line(qRound(own) + 0.5, middle + gap, qRound(own) + 0.5, bottom, inside);
+			}
+			if (arrow) {
+				// Closed: quiet, to the right. Open: bright, down
+				painter->setRenderHint(QPainter::Antialiasing);
+				QPainterPath shape;
+				if (item->isExpanded()) {
+					shape.moveTo(own - 4.2, middle - 2.2);
+					shape.lineTo(own, middle + 2.4);
+					shape.lineTo(own + 4.2, middle - 2.2);
+				} else {
+					shape.moveTo(own - 2, middle - 4.2);
+					shape.lineTo(own + 2.4, middle);
+					shape.lineTo(own - 2, middle + 4.2);
+				}
+				painter->setPen(QPen(path ? marked : (item->isExpanded() ? c.text : c.dim), item->isExpanded() ? 2.1 : 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+				painter->drawPath(shape);
+			}
+			painter->restore();
+		}
+};
 
 
 FolderPanel::FolderPanel(QSettings *settings, QWidget *parent)
@@ -83,11 +170,23 @@ FolderPanel::FolderPanel(QSettings *settings, QWidget *parent)
 
 	auto *layout = new QVBoxLayout(this);
 	layout->setContentsMargins(0, 0, 0, 0);
-	m_tree = new QTreeWidget(this);
+	m_tree = new FolderTree(this);
+	m_tree->onPath = [this](const QTreeWidgetItem *item) {
+		const QString path = item->data(0, PathRole).toString();
+		if (m_current.isEmpty()) {
+			return false;
+		}
+		if (path.isEmpty()) {
+			return item == m_computer && itemOf(m_current) != nullptr;
+		}
+		return path.compare(m_current, PATH_CASE) == 0 || m_current.startsWith(path.endsWith('/') ? path : path + "/", PATH_CASE);
+	};
 	m_tree->setObjectName("folderTree");
 	m_tree->setHeaderHidden(true);
+	m_tree->header()->setStretchLastSection(false);
+	m_tree->header()->setSectionResizeMode(QHeaderView::ResizeToContents); // long names can be scrolled to
 	m_tree->setIndentation(16);
-	m_tree->setIconSize(QSize(17, 17));
+	m_tree->setIconSize(QSize(16, 16));
 	m_tree->setUniformRowHeights(true);
 	m_tree->setExpandsOnDoubleClick(false);
 	m_tree->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
@@ -96,6 +195,11 @@ FolderPanel::FolderPanel(QSettings *settings, QWidget *parent)
 	m_tree->setFocusPolicy(Qt::TabFocus);
 	m_tree->installEventFilter(this);
 	layout->addWidget(m_tree);
+
+	m_revealTimer = new QTimer(this);
+	m_revealTimer->setSingleShot(true);
+	m_revealTimer->setInterval(300);
+	connect(m_revealTimer, &QTimer::timeout, this, &FolderPanel::reveal);
 
 	m_pinned = addItem(nullptr, 0, QString(), tr("Pinned"), Section);
 	m_recent = addItem(nullptr, 1, QString(), tr("Recent"), Section);
@@ -108,12 +212,14 @@ FolderPanel::FolderPanel(QSettings *settings, QWidget *parent)
 		if (item == m_recent) {
 			m_settings->setValue("Extras/recentOpen", true);
 		}
+		updateLook(item);
 		load(item);
 	});
 	connect(m_tree, &QTreeWidget::itemCollapsed, this, [this](QTreeWidgetItem *item) {
 		if (item == m_recent) {
 			m_settings->setValue("Extras/recentOpen", false);
 		}
+		updateLook(item);
 	});
 	connect(m_tree, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem *item) {
 		if (item->data(0, KindRole).toInt() == Section) {
@@ -376,6 +482,16 @@ void FolderPanel::reveal()
 		m_wanted.clear();
 		return;
 	}
+	if (!found && item->data(0, LoadedRole).toBool() && m_readAgain != path) {
+		// Made after this folder was read
+		m_readAgain = path;
+		if (item->isExpanded()) {
+			load(item);
+		} else {
+			item->setExpanded(true);
+		}
+		return;
+	}
 	if (!found && !item->data(0, LoadedRole).toBool()) {
 		if (!item->isExpanded()) {
 			item->setExpanded(true); // loads it, and comes back here
@@ -397,14 +513,25 @@ void FolderPanel::setCurrent(const QString &folder)
 	const QString path = clean(folder);
 	const bool changed = !same(path, m_current);
 	m_current = path;
-	if (changed && !(m_tree->currentItem() != nullptr && same(m_tree->currentItem()->data(0, PathRole).toString(), path))) {
+	if (changed) {
 		m_wanted = path;
+		m_readAgain.clear();
 		if (m_ready) {
-			reveal();
+			m_revealTimer->start(); // not for every letter which is typed
 		}
 	}
 	if (m_ready) {
 		fillShortcuts();
+	}
+}
+
+void FolderPanel::folderUsed()
+{
+	if (m_ready && !m_current.isEmpty() && m_wanted.isEmpty() && itemOf(m_current) == nullptr) {
+		m_wanted = m_current;
+		m_readAgain.clear();
+		reveal();
+		updateMarks();
 	}
 }
 
@@ -421,25 +548,36 @@ void FolderPanel::choose(QTreeWidgetItem *item)
 	QTimer::singleShot(0, this, &FolderPanel::fillShortcuts);
 }
 
-// The destination is easy to see
+// The destination is easy to see, and so is the way to it
 void FolderPanel::updateMarks()
 {
-	const UiColors &c = uiColors();
 	for (QTreeWidgetItemIterator it(m_tree); *it != nullptr; ++it) {
-		QTreeWidgetItem *item = *it;
-		const int kind = item->data(0, KindRole).toInt();
-		if (kind == Section) {
-			continue;
-		}
-		const bool destination = !m_current.isEmpty() && same(item->data(0, PathRole).toString(), m_current);
-		if (item->font(0).bold() != destination || item->icon(0).isNull()) {
-			QFont font = m_tree->font();
-			font.setBold(destination);
-			item->setFont(0, font);
-			item->setForeground(0, destination ? QBrush(c.accent) : QBrush());
-			item->setIcon(0, icon69(destination ? "download" : (kind == Drive ? "drive" : "folder"), destination ? c.accent : c.dim));
-		}
+		updateLook(*it);
 	}
+	m_tree->viewport()->update();
+}
+
+void FolderPanel::updateLook(QTreeWidgetItem *item)
+{
+	const int kind = item->data(0, KindRole).toInt();
+	if (kind == Section) {
+		return;
+	}
+	const UiColors &c = uiColors();
+	const bool destination = !m_current.isEmpty() && item->data(0, PathRole).toString().compare(m_current, PATH_CASE) == 0;
+	const bool path = m_tree->onPath(item);
+	const QString icon = destination ? "download" : (kind == Drive ? "drive" : (item->isExpanded() ? "folderOpen" : "folder"));
+	const QString look = icon + (destination ? "2" : (path ? "1" : "0"));
+	if (item->data(0, LookRole).toString() == look) {
+		return;
+	}
+	item->setData(0, LookRole, look);
+	QFont font = m_tree->font();
+	font.setBold(destination);
+	item->setFont(0, font);
+	const QColor color = destination ? c.accent : FolderTree::pathColor();
+	item->setForeground(0, path ? QBrush(color) : QBrush());
+	item->setIcon(0, icon69(icon, path ? color : (item->isExpanded() ? c.text : c.dim)));
 }
 
 void FolderPanel::refresh()
@@ -574,7 +712,7 @@ void FolderPanel::updateIcons()
 		if ((*it)->data(0, KindRole).toInt() == Section) {
 			(*it)->setForeground(0, uiColors().dim);
 		} else {
-			(*it)->setIcon(0, QIcon());
+			(*it)->setData(0, LookRole, QString());
 		}
 	}
 	updateMarks();

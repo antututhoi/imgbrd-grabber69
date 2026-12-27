@@ -6,9 +6,10 @@
 #include <QWidget>
 
 
+class FolderTree;
 class QPushButton;
 class QSettings;
-class QTreeWidget;
+class QTimer;
 class QTreeWidgetItem;
 
 // 69: the folders of the computer as a tree, a click chooses where the pictures go.
@@ -26,6 +27,7 @@ class FolderPanel : public QWidget
 		void setCurrent(const QString &folder); // the destination was changed somewhere else
 		void refresh();
 		void focusTree();
+		void folderUsed(); // something was saved, the destination can be new
 
 	signals:
 		void folderChosen(const QString &folder);
@@ -37,7 +39,7 @@ class FolderPanel : public QWidget
 		void showEvent(QShowEvent *event) override;
 
 	private:
-		enum Role { PathRole = Qt::UserRole, LoadedRole, KindRole };
+		enum Role { PathRole = Qt::UserRole, LoadedRole, KindRole, LookRole };
 		enum Kind { Section, Folder, Drive, Shortcut };
 
 		QTreeWidgetItem *addItem(QTreeWidgetItem *parent, int index, const QString &path, const QString &text, Kind kind);
@@ -52,16 +54,19 @@ class FolderPanel : public QWidget
 		void togglePin(const QString &folder);
 		void updateMarks();
 		void updateIcons();
+		void updateLook(QTreeWidgetItem *item);
 		QTreeWidgetItem *itemOf(const QString &path) const; // in the tree of the drives
 		static bool same(const QString &a, const QString &b);
 
 		QSettings *m_settings;
 		QWidget *m_header;
-		QTreeWidget *m_tree;
+		FolderTree *m_tree;
+		QTimer *m_revealTimer;
 		QPushButton *m_new, *m_pin, *m_refresh;
 		QTreeWidgetItem *m_pinned, *m_recent, *m_computer;
 		QString m_current;
 		QString m_wanted; // to be shown in the tree
+		QString m_readAgain; // folder which was already read again for m_wanted
 		bool m_ready = false;
 };
 
