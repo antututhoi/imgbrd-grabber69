@@ -71,26 +71,20 @@ New-Item -ItemType Directory -Force $cat, "C:/69conv/$([char]0x732B) in" | Out-N
 & "C:/my tools/ffmpeg/bin/ffmpeg.exe" -v error -f lavfi -i "testsrc2=s=320x240:r=12:d=2" "C:/69conv/b.gif"
 Files "C:/69conv"
 Set-Content -Encoding utf8NoBOM run/settings.ini "[General]`r`ntheme=69 AMOLED`r`naccent=#00ff00`r`nfirstload=false`r`ncrashed=false`r`nsites=safebooru.org`r`nlimit=30`r`nsend_usage_data=false`r`nconfirm_close=false`r`ncheck_for_updates=-1`r`nssl_autocorrect=always`r`n[Save]`r`npath=$cat`r`npath_real=$cat`r`nfilename=%md5%.%ext%`r`nfilename_real=%md5%.%ext%`r`nMp4\enabled=true`r`nffmpegPath=C:/my tools/ffmpeg/bin/ffmpeg.exe`r`n[Coloring]`r`nColors\generals=#000000`r`n"
-Set-Content run/tabs.json '{"version":2,"current":0,"tabs":[{"type":"tag","tags":["animated_gif","no_humans"],"page":1,"perpage":30,"columns":1,"sites":["safebooru.org"],"postFiltering":[],"mergeResults":false,"isLocked":false,"lastUrls":{}},{"type":"tag","tags":["video","no_humans","rating:general"],"page":1,"perpage":30,"columns":1,"sites":["gelbooru.com"],"postFiltering":[],"mergeResults":false,"isLocked":false,"lastUrls":{}},{"type":"tag","tags":["translated","comic","rating:general","order:comment_count"],"page":1,"perpage":20,"columns":1,"sites":["danbooru.donmai.us"],"postFiltering":[],"mergeResults":false,"isLocked":false,"lastUrls":{}}]}'
+Set-Content run/tabs.json '{"version":2,"current":0,"tabs":[{"type":"tag","tags":["scenery","no_humans"],"page":1,"perpage":30,"columns":1,"sites":["safebooru.org"],"postFiltering":[],"mergeResults":false,"isLocked":false,"lastUrls":{}},{"type":"tag","tags":["video","no_humans","rating:general"],"page":1,"perpage":30,"columns":1,"sites":["gelbooru.com"],"postFiltering":[],"mergeResults":false,"isLocked":false,"lastUrls":{}},{"type":"tag","tags":["translated","comic","rating:general","order:comment_count"],"page":1,"perpage":20,"columns":1,"sites":["danbooru.donmai.us"],"postFiltering":[],"mergeResults":false,"isLocked":false,"lastUrls":{}}]}'
 $p = Start-Process -FilePath run/Grabber.exe -WorkingDirectory run -PassThru
 Start-Sleep -Seconds 25
 $main = [W]::Find("Grabber")
 [void][W]::MoveWindow($main, 0, 0, 1024, 728, $true); Start-Sleep -Seconds 2
 [void][W]::SetForegroundWindow($main); Start-Sleep -Milliseconds 500
 Shot "a-main" $null
-Key "{HOME}"; Key "s" 9000; Shot "b-converting" $null; Start-Sleep -Seconds 40; Shot "c-converted" $null; Files "C:/69test"
-Get-ChildItem "C:/69test" -Recurse -Include *.mp4 | ForEach-Object { "MP4 $($_.FullName) $($_.Length): " + ((& "C:/my tools/ffmpeg/bin/ffprobe.exe" -v error -show_entries "stream=codec_name,width,height:stream_disposition=attached_pic" -of csv=p=0 $_.FullName) -join " / ") }
-Key "{HOME}" 500; Key "{ENTER}" 16000; Shot "d-play" $null; Key "{ESC}" 900
-Key "%4" 1500; Shot "e-downloads" $null; Key "%1" 1000
-Write-Output "=== options"
+Key "{HOME}"; foreach ($n in 1..5) { Key "s" 900; Key "{RIGHT}" 300 }; Start-Sleep -Seconds 30; Shot "b-converted" $null; Files "C:/69test"
+Key "{HOME}" 500; Key "{ENTER}" 5000; Shot "c-open" $null; Key "{ESC}" 900
+Key "{HOME}"; foreach ($n in 1..5) { Key "s" 700; Key "{RIGHT}" 300 }; Start-Sleep -Seconds 6; Write-Output "=== second time"; Files "C:/69test"
+Key "%4" 1500; Shot "d-downloads" $null; Key "%1" 1000
 Key "^p" 4000; $opt = [W]::Find("Options"); [void][W]::MoveWindow($opt, 10, 5, 1000, 720, $true); Start-Sleep -Seconds 1
-Key "b" 200; Key "a" 1000; Key "{TAB}" 300; Key " " 2500; Shot "f-backup" $null
-Key "{ESC}" 900; Key "{ESC}" 900
-Write-Output "=== close and start again"
-$main = [W]::Find("Grabber"); [void][W]::SetForegroundWindow($main); Key "{F9}" 1000; Shot "g-nolog" $null
-[void]$p.CloseMainWindow(); Start-Sleep -Seconds 6; Write-Output "closed: $($p.HasExited) $($p.ExitCode) | $([W]::Titles())"
-$p = Start-Process -FilePath run/Grabber.exe -WorkingDirectory run -PassThru; Start-Sleep -Seconds 20
-$main = [W]::Find("Grabber"); [void][W]::SetForegroundWindow($main); Start-Sleep -Seconds 1; Shot "h-again" $null
+Key "{DOWN}"; Key "{DOWN}"; Key "{RIGHT}"; Key "{DOWN 8}" 1500; [void][W]::SetCursorPos(700, 400); Start-Sleep -Milliseconds 400; foreach ($n in 1..6) { Wheel(-120) }; Shot "e-format" $null
+Key "{ESC}" 900
 Get-ChildItem run/logs, run/main.log -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { "LOG $($_.FullName)"; Get-Content $_.FullName | Select-String "Error|Warning|Video|multimedia|ffmpeg|audio" | Select-Object -Last 70 | ForEach-Object { $l = $_.ToString(); $l.Substring(0, [Math]::Min(300, $l.Length)) } }
 Get-CimInstance Win32_SoundDevice | ForEach-Object { "SOUND $($_.Name)" }
 Get-CimInstance Win32_VideoController | ForEach-Object { "GPU $($_.Name)" }
