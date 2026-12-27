@@ -78,7 +78,10 @@ BackupDialog::BackupDialog(bool restore, const QStringList &available, const QSt
 	bottom->addWidget(buttons);
 	layout->addLayout(bottom);
 
-	auto update = [this]() { m_ok->setEnabled(!this->parts().isEmpty()); };
+	auto update = [this]() {
+		m_ok->setEnabled(!this->parts().isEmpty());
+		m_ok->setDefault(m_ok->isEnabled());
+	};
 	for (QCheckBox *check : qAsConst(m_checks)) {
 		connect(check, &QCheckBox::toggled, this, update);
 	}
