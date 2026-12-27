@@ -2,12 +2,14 @@
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
+#include <QMenu>
 #include <QRegularExpression>
 #include <QScrollBar>
 #include <ui_log-tab.h>
 #include "functions.h"
 #include "helpers.h"
 #include "logger.h"
+#include "ui/ui-colors.h"
 #include "utils/logging.h"
 
 
@@ -29,6 +31,30 @@ LogTab::LogTab(QWidget *parent)
 	connect(&Logger::getInstance(), &Logger::newLog, this, &LogTab::write);
 }
 
+void LogTab::setCompact()
+{
+	ui->verticalLayout->setContentsMargins(6, 0, 2, 4);
+	for (int i = 0; i < ui->layoutButtons->count(); ++i) {
+		if (ui->layoutButtons->itemAt(i)->widget() != nullptr) {
+			ui->layoutButtons->itemAt(i)->widget()->hide();
+		}
+	}
+	ui->labelLog->setMaximumBlockCount(2000);
+	QFont font = ui->labelLog->font();
+	font.setPointSizeF(font.pointSizeF() * 0.9);
+	ui->labelLog->setFont(font);
+	ui->labelLog->setContextMenuPolicy(Qt::CustomContextMenu);
+	connect(ui->labelLog, &QWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
+		QMenu *menu = ui->labelLog->createStandardContextMenu();
+		menu->setAttribute(Qt::WA_DeleteOnClose);
+		menu->addSeparator();
+		menu->addAction(menuIcon69("trash"), tr("Clear this panel"), ui->labelLog, &QPlainTextEdit::clear);
+		menu->addAction(menuIcon69("file"), tr("Open the log file"), this, &LogTab::open);
+		menu->addAction(menuIcon69("folder"), tr("Open the folder of the log"), this, &LogTab::openDir);
+		menu->popup(ui->labelLog->mapToGlobal(pos));
+	});
+}
+
 LogTab::~LogTab()
 {
 	close();
@@ -37,8 +63,12 @@ LogTab::~LogTab()
 
 void LogTab::write(const QString &msg)
 {
+	QScrollBar *bar = ui->labelLog->verticalScrollBar();
+	const bool atEnd = bar->value() >= bar->maximum() - 2; // 69: stay there when an older line is read
 	ui->labelLog->appendHtml(logToHtml(msg));
-	ui->labelLog->verticalScrollBar()->setValue(ui->labelLog->verticalScrollBar()->maximum());
+	if (atEnd) {
+		bar->setValue(bar->maximum());
+	}
 }
 
 void LogTab::clear()

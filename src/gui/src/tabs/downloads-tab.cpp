@@ -45,6 +45,7 @@
 #include <QVBoxLayout>
 #include "downloader/download-queue.h"
 #include "tabs/download-activity.h"
+#include "tabs/download-store.h"
 #include "tabs/group-card-delegate.h"
 #include "ui/ui-colors.h"
 
@@ -130,8 +131,9 @@ void DownloadsTab::setupWorkspace()
 	lists->addWidget(ui->splitter, 1);
 	lists->addWidget(ui->widgetDownloadButtons);
 
-	m_activity = new DownloadActivity(m_profile, m_downloadQueue, this);
-	connect(m_activity, &DownloadActivity::activeChanged, this, &DownloadsTab::activeChanged);
+	auto *store = DownloadStore::of(m_profile, m_downloadQueue);
+	m_activity = new DownloadActivity(m_settings, store, "page", false, this);
+	connect(store, &DownloadStore::activeChanged, this, &DownloadsTab::activeChanged);
 	connect(m_activity, &DownloadActivity::openImage, this, &DownloadsTab::openImage);
 
 	layout->addLayout(top);

@@ -52,6 +52,8 @@ void MainWindow::showShortcuts()
 		m_detailsDock->toggleViewAction()->setShortcut(Shortcuts::instance()->keySequence("panelDetails"));
 		ui->dockOptions->toggleViewAction()->setShortcut(Shortcuts::instance()->keySequence("panelDestination"));
 		m_foldersDock->toggleViewAction()->setShortcut(Shortcuts::instance()->keySequence("panelFolders"));
+		m_downloadsDock->toggleViewAction()->setShortcut(Shortcuts::instance()->keySequence("panelDownloads"));
+		m_logDock->toggleViewAction()->setShortcut(Shortcuts::instance()->keySequence("panelLog"));
 	}
 }
 
@@ -320,6 +322,10 @@ void MainWindow::runShortcut(const QString &id, const ShortcutTrigger &trigger)
 		toggleDock(m_detailsDock);
 	} else if (id == QLatin1String("panelDestination")) {
 		toggleDock(ui->dockOptions);
+	} else if (id == QLatin1String("panelDownloads")) {
+		toggleDock(m_downloadsDock);
+	} else if (id == QLatin1String("panelLog")) {
+		toggleDock(m_logDock);
 	} else if (id == QLatin1String("panelFolders")) {
 		// Shown but without the focus: go there first, a second press hides it
 		const bool there = m_foldersDock->isVisible() && m_foldersDock->isAncestorOf(QApplication::focusWidget());

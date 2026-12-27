@@ -174,6 +174,17 @@ void WallCursor::move(int right, int down)
 
 	const QRect from = place(current());
 	const QList<ImagePreview*> all = previews();
+
+	// Left and right go through every picture, in the order of the viewer. By their places it would go round in circles,
+	// because the pictures of one line don't have the same height.
+	if (right != 0) {
+		ImagePreview *next = all.value(all.indexOf(current()) + (right > 0 ? 1 : -1), nullptr);
+		if (next != nullptr) {
+			setCurrent(next, true);
+		}
+		return;
+	}
+
 	ImagePreview *best = nullptr;
 	double bestScore = 0;
 	for (ImagePreview *preview : all) {
@@ -181,41 +192,14 @@ void WallCursor::move(int right, int down)
 			continue;
 		}
 		const QRect to = place(preview);
-		double score;
-		if (down != 0) {
-			const int shared = qMin(from.right(), to.right()) - qMax(from.left(), to.left());
-			const int distance = down > 0 ? to.top() - from.bottom() : from.top() - to.bottom();
-			if (shared < qMin(from.width(), to.width()) / 2 || distance < -4) {
-				continue;
-			}
-			score = distance;
-		} else {
-			const int distance = right > 0 ? to.left() - from.right() : from.left() - to.right();
-			if (distance < -4) {
-				continue;
-			}
-			score = distance * 20 + qAbs(to.center().y() - from.center().y());
+		const int shared = qMin(from.right(), to.right()) - qMax(from.left(), to.left());
+		const int score = down > 0 ? to.top() - from.bottom() : from.top() - to.bottom();
+		if (shared < qMin(from.width(), to.width()) / 2 || score < -4) {
+			continue;
 		}
 		if (best == nullptr || score < bestScore) {
 			best = preview;
 			bestScore = score;
-		}
-	}
-
-	// At the end of a line: the other side, a bit lower or higher
-	if (best == nullptr && right != 0) {
-		for (ImagePreview *preview : all) {
-			const QRect to = place(preview);
-			const int side = right > 0 ? to.left() : -to.right();
-			const int distance = right > 0 ? to.center().y() - from.center().y() : from.center().y() - to.center().y();
-			if (distance <= 4) {
-				continue;
-			}
-			const double score = side * 20.0 + distance;
-			if (best == nullptr || score < bestScore) {
-				best = preview;
-				bestScore = score;
-			}
 		}
 	}
 

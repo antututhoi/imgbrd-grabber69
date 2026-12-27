@@ -53,6 +53,8 @@
 #include "network/network-reply.h"
 #include "settings/options-window.h"
 #include "settings/start-window.h"
+#include "tabs/download-activity.h"
+#include "tabs/download-store.h"
 #include "tabs/downloads-tab.h"
 #include "tabs/favorites-tab.h"
 #include "tabs/gallery-tab.h"
@@ -73,6 +75,7 @@
 #include "image-context-menu.h"
 #include "ui/lock-screen.h"
 #include "ui/nav-rail.h"
+#include "ui/panel-header.h"
 #include "ui/tab-manager.h"
 #include "ui/tag-preview.h"
 #include "viewer/inline-viewer.h"
@@ -285,6 +288,8 @@ void MainWindow::init(const QStringList &args, const QMap<QString, QString> &par
 		m_settings->sync();
 		QMessageBox::information(this, tr("Layout"), tr("Close and open Grabber again to see the other layout."));
 	});
+	const int maxConcurrency = qMax(1, qMin(m_settings->value("Save/simultaneous").toInt(), 10));
+	m_downloadQueue = new DownloadQueue(maxConcurrency, this);
 	if (m_workspace) {
 		if (!hasGeometry) {
 			const QSize screen = this->screen()->availableSize();
@@ -299,8 +304,6 @@ void MainWindow::init(const QStringList &args, const QMap<QString, QString> &par
 	setupShortcuts();
 
 	// Download queue
-	const int maxConcurrency = qMax(1, qMin(m_settings->value("Save/simultaneous").toInt(), 10));
-	m_downloadQueue = new DownloadQueue(maxConcurrency, this);
 
 	// Tab bar context menu
 	ui->tabWidget->tabBar()->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -556,7 +559,7 @@ void MainWindow::setupWorkspace()
 	railPanels->setToolTip(tr("Show or hide panels"));
 	connect(railPanels, &RailButton::clicked, this, [this, railPanels]() {
 		QMenu menu(this);
-		for (QDockWidget *dock : { m_tabsDock, m_detailsDock, ui->dockOptions, m_foldersDock, ui->dock_favorites, ui->dock_kfl, ui->dock_wiki, ui->dock_internet }) {
+		for (QDockWidget *dock : { m_tabsDock, m_detailsDock, ui->dockOptions, m_foldersDock, m_downloadsDock, m_logDock, ui->dock_favorites, ui->dock_kfl, ui->dock_wiki, ui->dock_internet }) {
 			menu.addAction(dock->toggleViewAction());
 		}
 		menu.exec(railPanels->mapToGlobal(QPoint(railPanels->width(), railPanels->height() - menu.sizeHint().height())));
@@ -648,6 +651,10 @@ void MainWindow::setupWorkspace()
 	if (foldersKnown) {
 		setupFolders();
 	}
+	const bool panelsKnown = m_settings->value("Interface/panels69", false).toBool();
+	if (panelsKnown) {
+		setupInfoPanels();
+	}
 	if (!restoreState(m_settings->value("state69").toByteArray(), 69)) {
 		resizeDocks({ m_tabsDock, m_detailsDock }, { 235, 285 }, Qt::Horizontal);
 		resizeDocks({ m_tabsDock, ui->dockOptions }, { 600, 130 }, Qt::Vertical);
@@ -656,6 +663,11 @@ void MainWindow::setupWorkspace()
 		setupFolders();
 		m_settings->setValue("Interface/folders69", true);
 	}
+	if (!panelsKnown) {
+		setupInfoPanels();
+		m_settings->setValue("Interface/panels69", true);
+	}
+	connect(DownloadStore::of(m_profile, m_downloadQueue), &DownloadStore::fileSaved, m_folders, &FolderPanel::folderUsed);
 
 	// Opened by hand in a small window: keep it
 	connect(m_detailsDock->toggleViewAction(), &QAction::triggered, this, [this](bool visible) {
@@ -708,6 +720,41 @@ void MainWindow::setupFolders()
 		}
 	}
 	ui->menuView->insertAction(next, m_foldersDock->toggleViewAction());
+}
+
+// The downloads and the log, always in sight and wherever the user wants them, also as windows of their own
+void MainWindow::setupInfoPanels()
+{
+	auto make = [this](const QString &name, const QString &title, const QString &action, QWidget *widget) {
+		auto *dock = new QDockWidget(title, this);
+		dock->setObjectName(name);
+		dock->setTitleBarWidget(new PanelHeader(title, action, dock));
+		dock->setWidget(widget);
+		addDockWidget(Qt::BottomDockWidgetArea, dock);
+		return dock;
+	};
+	auto *downloads = new DownloadActivity(m_settings, DownloadStore::of(m_profile, m_downloadQueue), "panel", true, this);
+	downloads->setMinimumSize(170, 80);
+	downloads->layout()->setContentsMargins(6, 0, 2, 4);
+	connect(downloads, &DownloadActivity::openImage, this, [this](const QSharedPointer<Image> &img) { openViewer({ img }, img, nullptr); });
+	auto *log = new LogTab(this);
+	log->setMinimumSize(170, 80);
+	log->setCompact();
+	m_downloadsDock = make("dockDownloads69", tr("Downloads"), "panelDownloads", downloads);
+	m_logDock = make("dockLog69", tr("Log"), "panelLog", log);
+	splitDockWidget(m_downloadsDock, m_logDock, Qt::Horizontal);
+	resizeDocks({ m_downloadsDock, m_logDock }, { 560, 440 }, Qt::Horizontal);
+	resizeDocks({ m_downloadsDock }, { 170 }, Qt::Vertical);
+
+	QAction *next = nullptr;
+	const QList<QAction*> actions = ui->menuView->actions();
+	for (int i = 0; i + 1 < actions.count(); ++i) {
+		if (actions[i] == ui->dockOptions->toggleViewAction()) {
+			next = actions[i + 1];
+		}
+	}
+	ui->menuView->insertAction(next, m_downloadsDock->toggleViewAction());
+	ui->menuView->insertAction(next, m_logDock->toggleViewAction());
 }
 
 // The details are only useful with pictures

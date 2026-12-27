@@ -150,6 +150,7 @@ class MainWindow : public QMainWindow, public ShortcutHost
 		void connectDetails(DetailsPanel *details);
 		void setMenuIcons();
 		void setupFolders();
+		void setupInfoPanels();
 		void setupShortcuts();
 		void showShortcuts();
 		void runWallShortcut(const QString &id, const ShortcutTrigger &trigger);
@@ -199,7 +200,7 @@ class MainWindow : public QMainWindow, public ShortcutHost
 		RailButton *m_railSearch = nullptr, *m_railFavorites = nullptr, *m_railDownloads = nullptr, *m_railMonitors = nullptr, *m_railLog = nullptr;
 		TabSidebar *m_tabSidebar = nullptr;
 		DetailsPanel *m_details = nullptr;
-		QDockWidget *m_tabsDock = nullptr, *m_detailsDock = nullptr, *m_foldersDock = nullptr;
+		QDockWidget *m_tabsDock = nullptr, *m_detailsDock = nullptr, *m_foldersDock = nullptr, *m_downloadsDock = nullptr, *m_logDock = nullptr;
 		FolderPanel *m_folders = nullptr;
 		QPointer<SearchTab> m_lastSearchTab;
 		RailButton *m_railLiked = nullptr, *m_railLock = nullptr;

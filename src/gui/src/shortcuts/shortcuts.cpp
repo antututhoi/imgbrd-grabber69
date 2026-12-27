@@ -89,6 +89,8 @@ void Shortcuts::init(QSettings *settings)
 	add(panels, "panelDetails", "info", tr("Show or hide the details"), { "F3" });
 	add(panels, "panelDestination", "download", tr("Show or hide the destination"), { "F4" });
 	add(panels, "panelFolders", "folder", tr("Folders: show them and go there, or hide them"), { "F8" });
+	add(panels, "panelDownloads", "download", tr("Show or hide the downloads panel"), { "F7" });
+	add(panels, "panelLog", "log", tr("Show or hide the log panel"), { "F9" });
 
 	add(wall, "wall.left", "left", tr("Picture on the left"), { "Left" }, true);
 	add(wall, "wall.right", "right", tr("Picture on the right"), { "Right" }, true);

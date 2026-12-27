@@ -1,523 +1,568 @@
 #include "tabs/download-activity.h"
-#include <QFileInfo>
-#include <QFutureWatcher>
-#include <QImageReader>
+#include <QActionGroup>
+#include <QEvent>
 #include <QHBoxLayout>
+#include <QHeaderView>
+#include <QKeyEvent>
 #include <QLabel>
-#include <QListWidget>
+#include <QListView>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QProgressBar>
 #include <QPushButton>
-#include <QScrollBar>
 #include <QSettings>
+#include <QSortFilterProxyModel>
 #include <QStyledItemDelegate>
 #include <QTimer>
+#include <QTreeView>
 #include <QVBoxLayout>
-#include <QtConcurrent>
-#include "downloader/download-queue.h"
-#include "downloader/image-downloader.h"
-#include "external/mp4-converter.h"
-#include "extras69.h"
-#include "functions.h"
 #include "helpers.h"
-#include "models/profile.h"
-#include "models/site.h"
+#include "tabs/download-store.h"
 #include "ui/ui-colors.h"
 
-enum ActivityRole { IdRole = Qt::UserRole, TitleRole, InfoRole2, StateRole, RatioRole, ThumbRole, BusyRole };
 
-
-class ActivityDelegate : public QStyledItemDelegate
+class DownloadDelegate : public QStyledItemDelegate
 {
 	public:
 		using QStyledItemDelegate::QStyledItemDelegate;
+		DownloadActivity::Mode mode = DownloadActivity::Cards;
 
 		static QRect buttonRect(const QRect &row)
-		{ return { row.right() - 44, row.center().y() - 15, 31, 31 }; }
+		{ return { row.right() - 44, row.top() + 19, 31, 31 }; }
 
 		QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override
 		{
-			Q_UNUSED(option)
-			Q_UNUSED(index)
-			return { 200, 70 };
+			switch (mode)
+			{
+				case DownloadActivity::Cards: return { 160, index.data(DownloadStore::AfterRole).toString().isEmpty() ? 70 : 88 };
+				case DownloadActivity::Details: return { QStyledItemDelegate::sizeHint(option, index).width() + 12, 26 };
+				case DownloadActivity::List: return { 160, 26 };
+				case DownloadActivity::Tiles: return { 270, 68 };
+				case DownloadActivity::MediumIcons: return { 116, 128 };
+				case DownloadActivity::LargeIcons: return { 188, 208 };
+			}
+			return {};
 		}
 
 		void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
 		{
-			const UiColors &c = uiColors();
-			const int state = index.data(StateRole).toInt();
-			const bool hover = option.state.testFlag(QStyle::State_MouseOver);
-			const QRectF row = QRectF(option.rect).adjusted(1, 3, -5, -3);
-			const QColor green("#3fbf73"), red("#ff6b6b");
-
 			painter->save();
 			painter->setRenderHint(QPainter::Antialiasing);
-			painter->setPen(Qt::NoPen);
-			painter->setBrush(hover ? c.surf2 : c.surf);
-			painter->drawRoundedRect(row, 14, 14);
-
-			const QRectF pic(row.left() + 8, row.center().y() - 24, 48, 48);
-			QPainterPath clip;
-			clip.addRoundedRect(pic, 10, 10);
-			const QPixmap thumb = index.data(ThumbRole).value<QPixmap>();
-			painter->fillPath(clip, c.outline);
-			if (!thumb.isNull()) {
-				painter->save();
-				painter->setClipPath(clip);
-				painter->drawPixmap(pic.toRect(), thumb);
-				painter->restore();
-			} else {
-				drawIcon69(*painter, "image", pic.adjusted(14, 14, -14, -14), c.dim2);
+			painter->setRenderHint(QPainter::SmoothPixmapTransform);
+			switch (mode)
+			{
+				case DownloadActivity::Cards: paintCard(painter, option, index); break;
+				case DownloadActivity::Details: paintCell(painter, option, index); break;
+				case DownloadActivity::List: paintRow(painter, option, index); break;
+				case DownloadActivity::Tiles: paintTile(painter, option, index); break;
+				default: paintIcon(painter, option, index); break;
 			}
+			painter->restore();
+		}
 
-			const qreal left = pic.right() + 12;
-			const qreal right = row.right() - 56;
+	private:
+		static QColor stateColor(int state)
+		{
+			switch (state)
+			{
+				case DownloadStore::Done: return QColor("#3fbf73");
+				case DownloadStore::Failed: return QColor("#ff6b6b");
+				case DownloadStore::Running: return uiColors().accent;
+				default: return uiColors().dim;
+			}
+		}
+		static QString stateIcon(int state)
+		{
+			switch (state)
+			{
+				case DownloadStore::Done:
+				case DownloadStore::Exists: return "check";
+				case DownloadStore::Failed: return "warning";
+				case DownloadStore::Running: return "download";
+				default: return "clock";
+			}
+		}
+
+		static void background(QPainter *painter, const QStyleOptionViewItem &option, const QRectF &rect, qreal radius, bool card)
+		{
+			const UiColors &c = uiColors();
+			const bool selected = option.state.testFlag(QStyle::State_Selected), hover = option.state.testFlag(QStyle::State_MouseOver);
+			if (card || selected || hover) {
+				painter->setPen(selected ? QPen(c.accent, 1.4) : QPen(Qt::NoPen));
+				painter->setBrush(selected ? mixColors(c.surf, c.accent, 0.16) : (hover ? c.surf2 : c.surf));
+				painter->drawRoundedRect(selected ? rect.adjusted(0.7, 0.7, -0.7, -0.7) : rect, radius, radius);
+			}
+		}
+
+		// "whole": the complete picture, else a part which fills the square
+		static QRectF picture(QPainter *painter, const QModelIndex &index, const QRectF &rect, qreal radius, bool whole)
+		{
+			const UiColors &c = uiColors();
+			const QPixmap thumb = index.data(DownloadStore::ThumbRole).value<QPixmap>();
+			QRectF place = rect;
+			if (whole && !thumb.isNull()) {
+				const QSizeF size = QSizeF(thumb.size()).scaled(rect.size(), Qt::KeepAspectRatio);
+				place = QRectF(rect.center().x() - size.width() / 2, rect.bottom() - size.height(), size.width(), size.height());
+			}
+			QPainterPath clip;
+			clip.addRoundedRect(place, radius, radius);
+			painter->fillPath(clip, c.outline);
+			if (thumb.isNull()) {
+				const qreal space = rect.width() * 0.3;
+				drawIcon69(*painter, "image", place.adjusted(space, space, -space, -space), c.dim2);
+				return place;
+			}
+			painter->save();
+			painter->setClipPath(clip);
+			const QSizeF size = QSizeF(thumb.size()).scaled(place.size(), Qt::KeepAspectRatioByExpanding);
+			painter->drawPixmap(QRectF(place.center().x() - size.width() / 2, place.top() - (size.height() - place.height()) / 4, size.width(), size.height()), thumb, QRectF(thumb.rect()));
+			painter->restore();
+			return place;
+		}
+
+		static void bar(QPainter *painter, const QModelIndex &index, const QRectF &rect)
+		{
+			const UiColors &c = uiColors();
+			const qreal radius = rect.height() / 2;
+			painter->setPen(Qt::NoPen);
+			painter->setBrush(c.outline);
+			painter->drawRoundedRect(rect, radius, radius);
+			const double ratio = index.data(DownloadStore::RatioRole).toDouble();
+			if (ratio > 0) {
+				painter->setBrush(c.accent);
+				painter->drawRoundedRect(QRectF(rect.topLeft(), QSizeF(qMax(rect.height(), rect.width() * ratio), rect.height())), radius, radius);
+			}
+		}
+
+		static void line(QPainter *painter, const QStyleOptionViewItem &option, const QRectF &rect, const QString &text, const QColor &color, int pixels, bool bold, Qt::TextElideMode elide = Qt::ElideRight, Qt::Alignment align = Qt::AlignLeft)
+		{
 			QFont font = option.font;
-			font.setPixelSize(13);
-			font.setBold(true);
+			font.setPixelSize(pixels);
+			font.setBold(bold);
 			painter->setFont(font);
-			painter->setPen(c.text);
-			painter->drawText(QRectF(left, row.top() + 9, right - left, 18), Qt::AlignLeft | Qt::AlignVCenter, QFontMetrics(font).elidedText(index.data(TitleRole).toString(), Qt::ElideRight, int(right - left)));
-			font.setPixelSize(12);
-			font.setBold(false);
-			painter->setFont(font);
-			painter->setPen(state == DownloadActivity::Failed ? red : c.dim);
-			painter->drawText(QRectF(left, row.top() + 28, right - left, 17), Qt::AlignLeft | Qt::AlignVCenter, QFontMetrics(font).elidedText(index.data(InfoRole2).toString(), Qt::ElideMiddle, int(right - left)));
+			painter->setPen(color);
+			painter->drawText(rect, align | Qt::AlignVCenter | Qt::TextSingleLine, QFontMetrics(font).elidedText(text, elide, int(rect.width())));
+		}
 
-			if (index.data(BusyRole).toBool()) {
-				const QRectF bar(left, row.bottom() - 13, right - left, 5);
-				painter->setPen(Qt::NoPen);
-				painter->setBrush(c.outline);
-				painter->drawRoundedRect(bar, 2.5, 2.5);
-				const double ratio = index.data(RatioRole).toDouble();
-				if (ratio > 0) {
-					painter->setBrush(c.accent);
-					painter->drawRoundedRect(QRectF(bar.topLeft(), QSizeF(qMax(5.0, bar.width() * ratio), 5)), 2.5, 2.5);
-				}
+		static void paintCard(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index)
+		{
+			const UiColors &c = uiColors();
+			const int state = index.data(DownloadStore::StateRole).toInt();
+			const bool hover = option.state.testFlag(QStyle::State_MouseOver);
+			const QRectF row = QRectF(option.rect).adjusted(1, 3, -5, -3);
+			background(painter, option, row, 14, true);
+			const QRectF pic(row.left() + 8, row.top() + 8, 48, 48);
+			picture(painter, index, pic, 10, false);
+
+			const qreal left = pic.right() + 12, width = row.right() - 50 - left;
+			const QString after = index.data(DownloadStore::AfterRole).toString();
+			line(painter, option, { left, row.top() + 9, width, 18 }, index.data(DownloadStore::TitleRole).toString(), c.text, 13, true);
+			line(painter, option, { left, row.top() + 28, width, 17 }, index.data(DownloadStore::InfoRole).toString(), state == DownloadStore::Failed ? stateColor(state) : c.dim, 12, false);
+			if (!after.isEmpty()) {
+				line(painter, option, { left, row.top() + 46, width, 17 }, QStringLiteral("→  ") + after, stateColor(DownloadStore::Done), 12, false);
+			}
+			if (index.data(DownloadStore::BusyRole).toBool()) {
+				bar(painter, index, { left, row.top() + 51, width, 5 });
 			}
 
 			const QRectF button = buttonRect(option.rect);
-			const bool action = hover && (state == DownloadActivity::Failed || state == DownloadActivity::Done || state == DownloadActivity::Exists);
-			if (action || state == DownloadActivity::Failed) {
+			const bool finished = state == DownloadStore::Done || state == DownloadStore::Exists;
+			if ((hover && finished) || state == DownloadStore::Failed) {
 				painter->setPen(Qt::NoPen);
 				painter->setBrush(c.tonal);
 				painter->drawEllipse(button);
-				drawIcon69(*painter, state == DownloadActivity::Failed ? "retry" : "folder", button.adjusted(7, 7, -7, -7), c.onTonal);
-			} else if (state == DownloadActivity::Done || state == DownloadActivity::Exists) {
-				drawIcon69(*painter, "check", button.adjusted(6, 6, -6, -6), state == DownloadActivity::Done ? green : c.dim);
+				drawIcon69(*painter, finished ? "folder" : "retry", button.adjusted(7, 7, -7, -7), c.onTonal);
 			} else {
-				drawIcon69(*painter, state == DownloadActivity::Running ? "download" : "clock", button.adjusted(6, 6, -6, -6), state == DownloadActivity::Running ? c.accent : c.dim2);
+				drawIcon69(*painter, stateIcon(state), button.adjusted(6, 6, -6, -6), stateColor(state));
 			}
-			painter->restore();
+		}
+
+		static void paintCell(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index)
+		{
+			const UiColors &c = uiColors();
+			const bool selected = option.state.testFlag(QStyle::State_Selected);
+			if (selected || option.state.testFlag(QStyle::State_MouseOver)) {
+				painter->fillRect(option.rect, selected ? mixColors(c.bg, c.accent, 0.26) : c.surf2);
+			}
+			QRectF rect = QRectF(option.rect).adjusted(6, 0, -6, 0);
+			const int state = index.data(DownloadStore::StateRole).toInt();
+			QColor color = c.text;
+			switch (index.column())
+			{
+				case DownloadStore::NameColumn:
+					picture(painter, index, { rect.left(), rect.center().y() - 10, 20, 20 }, 4, false);
+					rect.setLeft(rect.left() + 28);
+					break;
+				case DownloadStore::StatusColumn:
+					if (index.data(DownloadStore::BusyRole).toBool()) {
+						bar(painter, index, { rect.left(), rect.center().y() + 7, rect.width(), 3 });
+						rect.adjust(0, -3, 0, -3);
+					}
+					color = stateColor(state);
+					break;
+				case DownloadStore::AfterColumn: color = stateColor(DownloadStore::Done); break;
+				default: color = state == DownloadStore::Failed && index.column() == DownloadStore::DoneColumn ? stateColor(state) : c.dim; break;
+			}
+			line(painter, option, rect, index.data().toString(), color, 12, false, index.column() == DownloadStore::FolderColumn ? Qt::ElideMiddle : Qt::ElideRight);
+		}
+
+		static void paintRow(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index)
+		{
+			const QRectF row = QRectF(option.rect).adjusted(1, 1, -5, -1);
+			background(painter, option, row, 6, false);
+			picture(painter, index, { row.left() + 4, row.center().y() - 10, 20, 20 }, 4, false);
+			const int state = index.data(DownloadStore::StateRole).toInt();
+			const qreal width = qMin(110.0, row.width() * 0.4);
+			line(painter, option, { row.left() + 32, row.top(), row.width() - width - 40, row.height() }, index.data(DownloadStore::FileRole).toString(), uiColors().text, 12, false);
+			line(painter, option, { row.right() - width - 4, row.top(), width, row.height() }, index.data(DownloadStore::StatusRole).toString(), stateColor(state), 12, false, Qt::ElideRight, Qt::AlignRight);
+			if (index.data(DownloadStore::BusyRole).toBool()) {
+				bar(painter, index, { row.left() + 32, row.bottom() - 2, row.width() - 38, 2 });
+			}
+		}
+
+		static void paintTile(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index)
+		{
+			const UiColors &c = uiColors();
+			const QRectF row = QRectF(option.rect).adjusted(2, 2, -2, -2);
+			background(painter, option, row, 10, false);
+			const QRectF pic(row.left() + 6, row.center().y() - 26, 52, 52);
+			picture(painter, index, pic, 8, false);
+			const qreal left = pic.right() + 9, width = row.right() - 6 - left;
+			const int state = index.data(DownloadStore::StateRole).toInt();
+			const QString after = index.data(DownloadStore::AfterRole).toString(), before = index.data(DownloadStore::BeforeRole).toString();
+			line(painter, option, { left, row.top() + 5, width, 17 }, index.data(DownloadStore::FileRole).toString(), c.text, 12, false);
+			line(painter, option, { left, row.top() + 23, width, 16 }, before, c.dim, 11, false);
+			if (index.data(DownloadStore::BusyRole).toBool()) {
+				bar(painter, index, { left, row.top() + 48, width, 4 });
+			} else {
+				line(painter, option, { left, row.top() + 40, width, 16 }, after.isEmpty() ? index.data(DownloadStore::StatusRole).toString() : QStringLiteral("→ ") + after, stateColor(after.isEmpty() ? state : DownloadStore::Done), 11, false);
+			}
+		}
+
+		void paintIcon(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const
+		{
+			const UiColors &c = uiColors();
+			const QRectF cell = QRectF(option.rect).adjusted(2, 2, -2, -2);
+			background(painter, option, cell, 10, false);
+			const qreal side = mode == DownloadActivity::LargeIcons ? 162 : 92;
+			const QRectF pic(cell.center().x() - side / 2, cell.top() + 6, side, side);
+			const QRectF place = picture(painter, index, pic, 6, true);
+			const int state = index.data(DownloadStore::StateRole).toInt();
+			const QRectF badge(place.right() - 18, place.bottom() - 18, 22, 22);
+			painter->setPen(Qt::NoPen);
+			painter->setBrush(c.bg);
+			painter->drawEllipse(badge);
+			drawIcon69(*painter, stateIcon(state), badge.adjusted(4, 4, -4, -4), stateColor(state));
+			if (index.data(DownloadStore::BusyRole).toBool()) {
+				bar(painter, index, { pic.left() + 4, pic.bottom() - 8, side - 28, 5 });
+			}
+			line(painter, option, { cell.left() + 5, pic.bottom() + 4, cell.width() - 10, cell.bottom() - pic.bottom() - 5 }, index.data(DownloadStore::FileRole).toString(), c.text, 12, false, Qt::ElideMiddle, Qt::AlignHCenter);
 		}
 };
 
 
-DownloadActivity::DownloadActivity(Profile *profile, DownloadQueue *queue, QWidget *parent)
-	: QWidget(parent), m_profile(profile), m_queue(queue)
+DownloadActivity::DownloadActivity(QSettings *settings, DownloadStore *store, const QString &place, bool compact, QWidget *parent)
+	: QWidget(parent), m_settings(settings), m_store(store), m_place(place), m_compact(compact)
 {
 	auto *layout = new QVBoxLayout(this);
 	layout->setContentsMargins(0, 0, 0, 0);
-	layout->setSpacing(8);
+	layout->setSpacing(compact ? 5 : 8);
 
 	auto *top = new QHBoxLayout();
+	top->setSpacing(4);
 	m_summary = new QLabel(this);
 	m_summary->setObjectName("panelInfo");
-	m_retry = new QPushButton(icon69("retry"), tr("Retry failed"), this);
-	m_clear = new QPushButton(icon69("trash"), tr("Clear finished"), this);
-	connect(m_retry, &QPushButton::clicked, this, &DownloadActivity::retryAll);
-	connect(m_clear, &QPushButton::clicked, this, &DownloadActivity::clearFinished);
+	m_summary->setMinimumWidth(40);
+	auto button = [this, top](const QString &text) {
+		auto *button = new QPushButton(this);
+		if (m_compact) {
+			button->setObjectName("folderButton");
+			button->setIconSize(QSize(16, 16));
+		} else {
+			button->setText(text);
+		}
+		button->setToolTip(text);
+		button->setFocusPolicy(Qt::TabFocus);
+		top->addWidget(button);
+		return button;
+	};
 	top->addWidget(m_summary, 1);
-	top->addWidget(m_retry);
-	top->addWidget(m_clear);
+	m_retry = button(tr("Retry failed"));
+	m_clear = button(tr("Clear finished"));
+	m_view = button(tr("View"));
+	connect(m_retry, &QPushButton::clicked, store, &DownloadStore::retryAll);
+	connect(m_clear, &QPushButton::clicked, store, &DownloadStore::clearFinished);
+	auto *menu = new QMenu(m_view);
+	auto *group = new QActionGroup(menu);
+	const QList<QPair<QString, QString>> modes { { "queue", tr("Cards") }, { "log", tr("Details") }, { "sort", tr("List") }, { "stack", tr("Tiles") }, { "all", tr("Medium icons") }, { "image", tr("Large icons") } };
+	for (int i = 0; i < modes.count(); ++i) {
+		QAction *action = menu->addAction(menuIcon69(modes[i].first), modes[i].second, this, [this, i]() { setMode(static_cast<Mode>(i)); });
+		action->setCheckable(true);
+		group->addAction(action);
+	}
+	connect(menu, &QMenu::aboutToShow, this, [this, group]() { group->actions().at(m_mode)->setChecked(true); });
+	m_view->setMenu(menu);
 	layout->addLayout(top);
+
+	// Everything together
+	m_total = new QProgressBar(this);
+	m_total->setObjectName("downloadsTotal");
+	m_total->setTextVisible(false);
+	m_total->setRange(0, 1000);
+	layout->addWidget(m_total);
 
 	m_empty = new QLabel(tr("Nothing downloaded yet. Click the arrow on a picture, or select several pictures."), this);
 	m_empty->setObjectName("panelInfo");
 	m_empty->setAlignment(Qt::AlignCenter);
+	m_empty->setWordWrap(true);
 	layout->addWidget(m_empty, 1);
 
-	m_list = new QListWidget(this);
+	m_proxy = new QSortFilterProxyModel(this);
+	m_proxy->setSourceModel(store);
+	m_proxy->setSortRole(DownloadStore::SortRole);
+
+	m_list = new QListView(this);
 	m_list->setObjectName("cardList");
-	m_list->setItemDelegate(new ActivityDelegate(m_list));
-	m_list->setMouseTracking(true);
-	m_list->viewport()->setMouseTracking(true);
-	m_list->setSelectionMode(QAbstractItemView::NoSelection);
-	m_list->setFocusPolicy(Qt::TabFocus);
+	m_list->setModel(m_proxy);
+	m_list->setItemDelegate(new DownloadDelegate(m_list));
 	m_list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
 	m_list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-	m_list->setUniformItemSizes(true);
-	m_list->viewport()->installEventFilter(this);
-	m_list->hide();
-	layout->addWidget(m_list, 1);
+	m_list->setResizeMode(QListView::Adjust);
 
-	// Speeds and progress are refreshed twice per second, whatever the number of files
-	m_timer = new QTimer(this);
-	m_timer->setInterval(500);
-	connect(m_timer, &QTimer::timeout, this, [this]() {
-		for (auto it = m_entries.begin(); it != m_entries.end(); ++it) {
-			Entry &entry = it.value();
-			if (entry.state == Running) {
-				const double seconds = entry.timer.restart() / 1000.0;
-				if (seconds > 0) {
-					const double now = (entry.current - entry.lastBytes) / seconds;
-					entry.speed = entry.speed <= 0 ? now : entry.speed * 0.6 + now * 0.4;
+	m_details = new QTreeView(this);
+	m_details->setObjectName("downloadDetails");
+	m_details->setModel(m_proxy);
+	m_details->setSelectionModel(m_list->selectionModel());
+	auto *delegate = new DownloadDelegate(m_details);
+	delegate->mode = Details;
+	m_details->setItemDelegate(delegate);
+	m_details->setRootIsDecorated(false);
+	m_details->setUniformRowHeights(true);
+	m_details->setAllColumnsShowFocus(true);
+	m_details->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+	m_details->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+	QHeaderView *header = m_details->header();
+	header->setSortIndicatorClearable(true);
+	header->setSectionsMovable(true);
+	header->setStretchLastSection(false);
+	header->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+	const QList<int> widths { 210, 96, 236, 290, 210, 110, 240, 74 };
+	for (int i = 0; i < widths.count(); ++i) {
+		m_details->setColumnWidth(i, widths[i]);
+	}
+	m_details->sortByColumn(-1, Qt::AscendingOrder); // the newest first
+	m_details->setSortingEnabled(true);
+	header->restoreState(m_settings->value("Interface/downloadsHeader_" + m_place).toByteArray());
+	auto save = [this, header]() { m_settings->setValue("Interface/downloadsHeader_" + m_place, header->saveState()); };
+	connect(header, &QHeaderView::sectionResized, this, save);
+	connect(header, &QHeaderView::sectionMoved, this, save);
+	connect(header, &QHeaderView::sortIndicatorChanged, this, save);
+	header->setContextMenuPolicy(Qt::CustomContextMenu);
+	connect(header, &QHeaderView::customContextMenuRequested, this, [this, header, save](const QPoint &pos) {
+		auto *menu = new QMenu(this);
+		menu->setAttribute(Qt::WA_DeleteOnClose);
+		for (int i = 1; i < DownloadStore::ColumnCount; ++i) {
+			QAction *action = menu->addAction(m_store->headerData(i, Qt::Horizontal, Qt::DisplayRole).toString(), this, [header, save, i]() {
+				header->setSectionHidden(i, !header->isSectionHidden(i));
+				save();
+			});
+			action->setCheckable(true);
+			action->setChecked(!header->isSectionHidden(i));
+		}
+		menu->popup(header->mapToGlobal(pos));
+	});
+
+	for (QAbstractItemView *view : { static_cast<QAbstractItemView*>(m_list), static_cast<QAbstractItemView*>(m_details) }) {
+		view->setSelectionMode(QAbstractItemView::ExtendedSelection);
+		view->setSelectionBehavior(QAbstractItemView::SelectRows);
+		view->setEditTriggers(QAbstractItemView::NoEditTriggers);
+		view->setFocusPolicy(Qt::TabFocus);
+		view->setMouseTracking(true);
+		view->viewport()->setMouseTracking(true);
+		view->viewport()->installEventFilter(this);
+		view->installEventFilter(this);
+		layout->addWidget(view, 1);
+	}
+
+	connect(store, &DownloadStore::summaryChanged, this, &DownloadActivity::updateSummary);
+	connect(m_proxy, &QAbstractItemModel::dataChanged, this, [this](const QModelIndex &first, const QModelIndex &last) {
+		// A card gets a third line when the file was changed
+		if (m_mode == Cards && isVisible()) {
+			for (int row = first.row(); row <= last.row(); ++row) {
+				const QModelIndex index = m_proxy->index(row, 0);
+				if (m_list->visualRect(index).height() != m_list->sizeHintForIndex(index).height()) {
+					m_list->doItemsLayout();
+					return;
 				}
-				entry.lastBytes = entry.current;
-				updateItem(it.key());
-			}
-		}
-		updateSummary();
-		if (activeCount() == 0) {
-			m_timer->stop();
-		}
-	});
-
-	connect(queue, &DownloadQueue::added, this, &DownloadActivity::added);
-	Mp4Converter *converter = Mp4Converter::instance();
-	connect(converter, &Mp4Converter::added, this, &DownloadActivity::updateSummary);
-	connect(converter, &Mp4Converter::progress, this, [this](const QString &path, int percent) { conversion(path, percent, QString(), QString()); });
-	connect(converter, &Mp4Converter::finished, this, [this](const QString &path, const Mp4Converter::Result &result) { conversion(path, -1, result.ok ? result.path : QString(), result.ok ? QString() : result.error); });
-	connect(queue, &DownloadQueue::started, this, [this](ImageDownloader *downloader) {
-		for (auto it = m_entries.begin(); it != m_entries.end(); ++it) {
-			if (it->downloader == downloader && it->state == Waiting) {
-				it->state = Running;
-				it->timer.start();
-				updateItem(it.key());
-				break;
 			}
 		}
 	});
+	updateIcons();
+	setMode(static_cast<Mode>(qBound(0, m_settings->value("Interface/downloadsView_" + m_place, compact ? Cards : Details).toInt(), int(LargeIcons))));
 	updateSummary();
 }
 
-int DownloadActivity::activeCount() const
+QAbstractItemView *DownloadActivity::view() const
+{ return m_mode == Details ? static_cast<QAbstractItemView*>(m_details) : m_list; }
+
+void DownloadActivity::setMode(Mode mode)
 {
-	int count = 0;
-	for (const Entry &entry : m_entries) {
-		count += entry.state == Waiting || entry.state == Running ? 1 : 0;
-	}
-	return count;
-}
-
-void DownloadActivity::added(ImageDownloader *downloader)
-{
-	const int id = m_nextId++;
-	Entry entry;
-	entry.image = downloader->image();
-	entry.downloader = downloader;
-	entry.item = new QListWidgetItem();
-	entry.item->setData(IdRole, id);
-	m_list->insertItem(0, entry.item);
-	m_entries.insert(id, entry);
-
-	connect(downloader, &ImageDownloader::downloadProgress, this, [this, id](const QSharedPointer<Image> &, qint64 current, qint64 total) {
-		auto it = m_entries.find(id);
-		if (it != m_entries.end()) {
-			it->current = current;
-			it->total = total;
-		}
-	});
-	connect(downloader, &ImageDownloader::saved, this, [this, id](const QSharedPointer<Image> &, const QList<ImageSaveResult> &results) { finished(id, results); });
-
-	m_empty->hide();
-	m_list->show();
-	updateItem(id);
+	const bool focus = view()->hasFocus();
+	m_mode = mode;
+	m_settings->setValue("Interface/downloadsView_" + m_place, static_cast<int>(mode));
+	const bool icons = mode == Tiles || mode == MediumIcons || mode == LargeIcons;
+	static_cast<DownloadDelegate*>(m_list->itemDelegate())->mode = mode;
+	m_list->setViewMode(icons ? QListView::IconMode : QListView::ListMode);
+	m_list->setFlow(icons ? QListView::LeftToRight : QListView::TopToBottom);
+	m_list->setWrapping(icons);
+	m_list->setMovement(QListView::Static);
+	m_list->setDragEnabled(false);
+	m_list->setSelectionRectVisible(icons);
+	m_list->doItemsLayout();
 	updateSummary();
-	m_timer->start();
-	trim();
-}
-
-void DownloadActivity::finished(int id, const QList<ImageSaveResult> &results)
-{
-	auto it = m_entries.find(id);
-	if (it == m_entries.end()) {
-		return;
+	if (focus) {
+		view()->setFocus();
 	}
-	Entry &entry = it.value();
-	entry.state = Failed;
-	entry.error = tr("Failed");
-	entry.missesDetails = entry.downloader != nullptr && entry.downloader->missesDetails();
-	for (const ImageSaveResult &result : results) {
-		switch (result.result)
-		{
-			case Image::SaveResult::Saved:
-			case Image::SaveResult::Copied:
-			case Image::SaveResult::Moved:
-			case Image::SaveResult::Shortcut:
-			case Image::SaveResult::Linked:
-				entry.state = Done;
-				entry.path = result.path;
-				break;
-			case Image::SaveResult::AlreadyExistsMd5:
-			case Image::SaveResult::AlreadyExistsDisk:
-			case Image::SaveResult::AlreadyExistsDeletedMd5:
-				if (entry.state != Done) {
-					entry.state = Exists;
-					entry.path = result.path;
-				}
-				break;
-			case Image::SaveResult::NotFound: entry.error = tr("The site says this file does not exist"); break;
-			case Image::SaveResult::NetworkError: entry.error = tr("Network error"); break;
-			case Image::SaveResult::DetailsLoadError: entry.error = tr("The details of the picture could not be loaded"); break;
-			case Image::SaveResult::Blacklisted: entry.error = tr("Blacklisted"); break;
-			case Image::SaveResult::Error: entry.error = tr("The file could not be written, check the destination folder"); break;
-			default: break;
-		}
-	}
-	if (entry.total <= 0) {
-		entry.total = entry.state == Done ? QFileInfo(entry.path).size() : 0;
-	}
-	if (entry.state == Done && Mp4Converter::instance()->isWaiting(entry.path)) {
-		entry.converting = 0;
-	}
-	if (entry.state == Done || entry.state == Exists) {
-		Extras69::get(m_profile)->addDownloaded(entry.image);
-	}
-	updateItem(id);
-	updateSummary();
-
-	// Pictures of a list have no small version yet: make one from the file
-	if (!entry.path.isEmpty() && !entry.image->isVideo() && entry.item->data(ThumbRole).isNull()) {
-		const QString path = entry.path;
-		const int size = qRound(48 * devicePixelRatioF());
-		auto *watcher = new QFutureWatcher<QImage>(this);
-		connect(watcher, &QFutureWatcher<QImage>::finished, this, [this, watcher, id]() {
-			const QImage image = watcher->result();
-			watcher->deleteLater();
-			if (!image.isNull() && m_entries.contains(id)) {
-				m_entries[id].item->setData(ThumbRole, QPixmap::fromImage(image));
-			}
-		});
-		watcher->setFuture(QtConcurrent::run([path, size]() {
-			QImageReader reader(path);
-			const QSize full = reader.size();
-			if (full.isValid()) {
-				reader.setScaledSize(full.scaled(size, size, Qt::KeepAspectRatioByExpanding));
-			}
-			const QImage image = reader.read();
-			return image.isNull() ? image : image.copy((image.width() - size) / 2, (image.height() - size) / 4, size, size);
-		}));
-	}
-}
-
-void DownloadActivity::updateItem(int id)
-{
-	const Entry &entry = m_entries[id];
-	const QString tags = QString(entry.image->tagsString().mid(0, 12).join(' ')).replace('_', ' ');
-	QString title = entry.image->name();
-	if (title.isEmpty()) {
-		title = (entry.image->id() != 0 ? QStringLiteral("#%1  ").arg(entry.image->id()) : QString()) + tags;
-	}
-
-	QString info;
-	double ratio = entry.total > 0 ? qBound(0.0, double(entry.current) / entry.total, 1.0) : 0.0;
-	switch (entry.state)
-	{
-		case Waiting: info = tr("Waiting"); break;
-		case Running:
-			info = entry.total > 0 ? tr("%1 of %2").arg(formatFilesize(entry.current), formatFilesize(entry.total)) : (entry.current > 0 ? formatFilesize(entry.current) : tr("Starting..."));
-			if (entry.speed > 0) {
-				info += QStringLiteral("  ·  ") + tr("%1/s").arg(formatFilesize(entry.speed));
-			}
-			break;
-		case Done:
-			if (entry.converting >= 0) {
-				info = (entry.converting > 0 ? tr("Converting to MP4: %1 %").arg(entry.converting) : tr("Waits to be converted to MP4")) + "  ·  " + entry.path;
-				ratio = entry.converting / 100.0;
-				break;
-			}
-			info = (entry.note.isEmpty() ? QString() : entry.note + "  ·  ") + (entry.total > 0 ? formatFilesize(entry.total) + "  ·  " : QString()) + (entry.missesDetails ? tr("Saved without its artist, the site did not give the details") + "  ·  " : QString()) + entry.path; break;
-		case Exists: info = tr("Already downloaded") + (entry.path.isEmpty() ? QString() : "  ·  " + entry.path); break;
-		case Failed: info = entry.error; break;
-	}
-	entry.item->setData(TitleRole, title);
-	entry.item->setData(InfoRole2, info);
-	entry.item->setData(StateRole, static_cast<int>(entry.state));
-	entry.item->setData(RatioRole, ratio);
-	entry.item->setData(BusyRole, entry.state == Running || entry.state == Waiting || entry.converting >= 0);
-	if (entry.item->data(ThumbRole).isNull()) {
-		const QPixmap preview = static_cast<const Image*>(entry.image.data())->previewImage();
-		if (!preview.isNull()) {
-			const int size = qRound(48 * devicePixelRatioF());
-			const QPixmap scaled = preview.scaled(size, size, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
-			entry.item->setData(ThumbRole, scaled.copy((scaled.width() - size) / 2, (scaled.height() - size) / 4, size, size));
-		}
-	}
-}
-
-// A file becomes a MP4 file
-void DownloadActivity::conversion(const QString &path, int percent, const QString &newPath, const QString &error)
-{
-	const QFileInfo file(path);
-	for (auto it = m_entries.begin(); it != m_entries.end(); ++it) {
-		if (it->path.isEmpty() || QFileInfo(it->path) != file) {
-			continue;
-		}
-		it->converting = percent;
-		if (percent < 0) {
-			it->note = error.isEmpty() ? QString() : tr("Original kept: %1").arg(error);
-			if (error.isEmpty() && !newPath.isEmpty()) {
-				it->path = newPath;
-				it->total = QFileInfo(newPath).size();
-				Extras69::get(m_profile)->addDownloaded(it->image);
-			}
-		}
-		updateItem(it.key());
-	}
-	m_converting = qMax(0, percent);
-	if (percent < 0) {
-		if (error.isEmpty() && !newPath.isEmpty()) {
-			m_converted++;
-		} else if (!error.isEmpty()) {
-			m_notConverted++;
-			if (m_conversionErrors.count() < 20) {
-				m_conversionErrors.append(QStringLiteral("%1: %2").arg(file.fileName(), error));
-			}
-		}
-	}
-	updateSummary();
 }
 
 void DownloadActivity::updateSummary()
 {
-	int active = 0, done = 0, failedCount = 0;
-	double speed = 0;
-	for (const Entry &entry : qAsConst(m_entries)) {
-		active += entry.state == Waiting || entry.state == Running ? 1 : 0;
-		done += entry.state == Done || entry.state == Exists ? 1 : 0;
-		failedCount += entry.state == Failed ? 1 : 0;
-		speed += entry.state == Running ? entry.speed : 0;
-	}
-	QStringList parts;
-	if (active > 0) {
-		parts.append(tr("%n to do", "", active));
-	}
-	if (!m_entries.isEmpty()) {
-		parts.append(tr("%n done", "", done));
-	}
-	if (failedCount > 0) {
-		parts.append(tr("%n failed", "", failedCount));
-	}
-	if (speed > 0) {
-		parts.append(tr("%1/s").arg(formatFilesize(speed)));
-	}
-	const int conversions = Mp4Converter::instance()->count();
-	if (conversions > 0) {
-		parts.append(tr("%n to convert to MP4", "", conversions) + (m_converting > 0 ? QStringLiteral(" (%1%)").arg(m_converting) : QString()));
-	}
-	if (m_converted > 0) {
-		parts.append(tr("%n converted to MP4", "", m_converted));
-	}
-	if (m_notConverted > 0) {
-		parts.append((m_notConverted == 1 ? tr("1 original kept") : tr("%1 originals kept").arg(m_notConverted)));
-	}
-	m_summary->setText(parts.join(QStringLiteral("   ·   ")));
-	m_summary->setToolTip(m_conversionErrors.join('\n'));
-	m_retry->setVisible(failedCount > 0);
-	m_clear->setVisible(done + failedCount + m_converted + m_notConverted > 0);
-	emit activeChanged(active);
+	const bool empty = m_store->rowCount() == 0;
+	m_empty->setVisible(empty);
+	m_list->setVisible(!empty && m_mode != Details);
+	m_details->setVisible(!empty && m_mode == Details);
+	m_summary->setText(m_store->summary());
+	m_summary->setToolTip(m_store->problems().isEmpty() ? m_store->summary() : m_store->problems());
+	m_retry->setVisible(m_store->failedCount() > 0);
+	m_clear->setVisible(m_store->hasFinished());
+	const double ratio = m_store->totalRatio();
+	m_total->setVisible(ratio >= 0);
+	m_total->setValue(qRound(ratio * 1000));
 }
 
-void DownloadActivity::retry(int id)
+void DownloadActivity::updateIcons()
 {
-	auto it = m_entries.find(id);
-	if (it == m_entries.end() || it->state != Failed) {
-		return;
-	}
-	const auto image = it->image;
-	delete it->item;
-	m_entries.erase(it);
-
-	QSettings *settings = m_profile->getSettings();
-	m_queue->add(DownloadQueue::Manual, new ImageDownloader(m_profile, image, settings->value("Save/filename").toString(), settings->value("Save/path").toString(), 1, true, true, m_queue));
+	const QColor color = m_compact ? uiColors().dim : QColor();
+	m_retry->setIcon(icon69("retry", color));
+	m_clear->setIcon(icon69("trash", color));
+	m_view->setIcon(icon69("all", color));
 }
 
-void DownloadActivity::retryAll()
+void DownloadActivity::changeEvent(QEvent *event)
+{
+	if (event->type() == QEvent::StyleChange) {
+		QTimer::singleShot(0, this, &DownloadActivity::updateIcons);
+	}
+	QWidget::changeEvent(event);
+}
+
+QList<int> DownloadActivity::selected() const
 {
 	QList<int> ids;
-	for (auto it = m_entries.constBegin(); it != m_entries.constEnd(); ++it) {
-		if (it->state == Failed) {
-			ids.append(it.key());
+	for (const QModelIndex &index : m_list->selectionModel()->selectedIndexes()) {
+		const int id = index.data(DownloadStore::IdRole).toInt();
+		if (!ids.contains(id)) {
+			ids.append(id);
 		}
 	}
-	for (int id : qAsConst(ids)) {
-		retry(id);
-	}
+	return ids;
 }
 
-void DownloadActivity::clearFinished()
+void DownloadActivity::contextMenu(const QPoint &global)
 {
-	for (auto it = m_entries.begin(); it != m_entries.end();) {
-		if (it->state == Done || it->state == Exists || it->state == Failed) {
-			delete it->item;
-			it = m_entries.erase(it);
-		} else {
-			++it;
+	const QList<int> ids = selected();
+	if (ids.isEmpty()) {
+		return;
+	}
+	const auto image = m_store->image(ids.first());
+	const QString path = m_store->path(ids.first());
+	bool convert = false, failed = false;
+	for (int id : ids) {
+		convert = convert || m_store->canConvert(id);
+		failed = failed || m_store->state(id) == DownloadStore::Failed;
+	}
+	auto *menu = new QMenu(this);
+	menu->setAttribute(Qt::WA_DeleteOnClose);
+	if (ids.count() == 1) {
+		menu->addAction(menuIcon69("image"), tr("Open the picture"), this, [this, image]() { emit openImage(image); });
+		if (!path.isEmpty()) {
+			menu->addAction(menuIcon69("folder"), tr("Show in its folder"), this, [path]() { showInGraphicalShell(path); });
 		}
 	}
-	m_converted = m_notConverted = 0;
-	m_conversionErrors.clear();
-	m_list->setVisible(!m_entries.isEmpty());
-	m_empty->setVisible(m_entries.isEmpty());
-	updateSummary();
-}
-
-// The list stays usable after thousands of files
-void DownloadActivity::trim()
-{
-	for (int row = m_list->count() - 1; row > 0 && m_list->count() > 600; --row) {
-		const int id = m_list->item(row)->data(IdRole).toInt();
-		const State state = m_entries[id].state;
-		if (state == Done || state == Exists) {
-			delete m_list->takeItem(row);
-			m_entries.remove(id);
-		}
+	if (convert) {
+		menu->addAction(menuIcon69("play"), tr("Convert to MP4"), this, [this, ids]() {
+			for (int id : ids) {
+				m_store->convert(id);
+			}
+		});
 	}
+	if (failed) {
+		menu->addAction(menuIcon69("retry"), tr("Retry"), this, [this, ids]() {
+			for (int id : ids) {
+				m_store->retry(id);
+			}
+		});
+	}
+	menu->addAction(menuIcon69("close"), tr("Take away from this list"), this, [this, ids]() {
+		for (int id : ids) {
+			m_store->remove(id);
+		}
+	});
+	menu->popup(global);
 }
 
 bool DownloadActivity::eventFilter(QObject *object, QEvent *event)
 {
-	if (object == m_list->viewport() && (event->type() == QEvent::MouseButtonRelease || event->type() == QEvent::MouseButtonDblClick)) {
+	QAbstractItemView *view = this->view();
+	if (object == view->viewport() && (event->type() == QEvent::MouseButtonRelease || event->type() == QEvent::MouseButtonDblClick || event->type() == QEvent::MouseButtonPress)) {
 		auto *mouse = static_cast<QMouseEvent*>(event);
-		QListWidgetItem *item = m_list->itemAt(mouse->pos());
-		if (item == nullptr) {
+		const QModelIndex index = view->indexAt(mouse->pos());
+		if (!index.isValid()) {
 			return false;
 		}
-		const int id = item->data(IdRole).toInt();
-		const Entry &entry = m_entries[id];
-		const bool onButton = ActivityDelegate::buttonRect(m_list->visualItemRect(item)).contains(mouse->pos());
+		const int id = index.data(DownloadStore::IdRole).toInt();
+		const bool onButton = m_mode == Cards && mouse->button() == Qt::LeftButton && DownloadDelegate::buttonRect(view->visualRect(index)).contains(mouse->pos());
 		if (event->type() == QEvent::MouseButtonDblClick) {
-			if (!onButton) {
-				emit openImage(entry.image);
+			if (!onButton && mouse->button() == Qt::LeftButton && !m_store->image(id).isNull()) {
+				emit openImage(m_store->image(id));
 			}
 			return true;
 		}
-		if (mouse->button() == Qt::LeftButton && onButton) {
-			if (entry.state == Failed) {
-				retry(id);
-			} else if (!entry.path.isEmpty()) {
-				showInGraphicalShell(entry.path);
+		if (onButton) {
+			if (event->type() == QEvent::MouseButtonRelease) {
+				if (m_store->state(id) == DownloadStore::Failed) {
+					m_store->retry(id);
+				} else if (!m_store->path(id).isEmpty()) {
+					showInGraphicalShell(m_store->path(id));
+				}
 			}
 			return true;
 		}
-		if (mouse->button() == Qt::RightButton) {
-			const auto image = entry.image;
-			const QString path = entry.path;
-			QMenu menu(this);
-			menu.addAction(menuIcon69("image"), tr("Open the picture"), this, [this, image]() { emit openImage(image); });
-			if (!path.isEmpty()) {
-				menu.addAction(menuIcon69("folder"), tr("Show in its folder"), this, [path]() { showInGraphicalShell(path); });
+		if (mouse->button() == Qt::RightButton && event->type() == QEvent::MouseButtonRelease) {
+			if (!selected().contains(id)) {
+				view->setCurrentIndex(index);
 			}
-			if (!path.isEmpty() && entry.converting < 0 && !path.endsWith(QLatin1String(".mp4"), Qt::CaseInsensitive) && Mp4Converter::isMoving(path)) {
-				menu.addAction(menuIcon69("play"), tr("Convert to MP4"), this, [path, image]() { Mp4Converter::instance()->add({ path, image->md5(), {}, nullptr }); });
+			contextMenu(mouse->globalPosition().toPoint());
+			return true;
+		}
+	}
+	if (object == view && event->type() == QEvent::KeyPress) {
+		const int key = static_cast<QKeyEvent*>(event)->key();
+		const QList<int> ids = selected();
+		if ((key == Qt::Key_Return || key == Qt::Key_Enter) && !ids.isEmpty()) {
+			emit openImage(m_store->image(ids.first()));
+			return true;
+		}
+		if (key == Qt::Key_Delete) {
+			for (int id : ids) {
+				m_store->remove(id);
 			}
-			if (entry.state == Failed) {
-				menu.addAction(menuIcon69("retry"), tr("Retry"), this, [this, id]() { retry(id); });
-			}
-			menu.exec(QCursor::pos());
+			return true;
+		}
+		if (key == Qt::Key_Menu && view->currentIndex().isValid()) {
+			contextMenu(view->viewport()->mapToGlobal(view->visualRect(view->currentIndex()).center()));
 			return true;
 		}
 	}

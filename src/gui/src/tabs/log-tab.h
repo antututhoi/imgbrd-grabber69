@@ -18,6 +18,8 @@ class LogTab : public QWidget
 		explicit LogTab(QWidget *parent = nullptr);
 		~LogTab() override;
 
+		void setCompact(); // as a panel: only the text, the buttons are in the right click menu
+
 	public slots:
 		void write(const QString &msg);
 		void clear();
