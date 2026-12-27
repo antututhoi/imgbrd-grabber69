@@ -16,6 +16,7 @@
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QThreadPool>
+#include <utility>
 #include "external/ffmpeg.h"
 #include "functions.h"
 #include "logger.h"
@@ -34,6 +35,9 @@ Mp4Converter::Options Mp4Converter::Options::read(const QSettings *settings)
 	options.quality = qBound(0, settings->value("Save/Mp4/quality", 1).toInt(), 2);
 	options.keepOriginal = settings->value("Save/Mp4/keepOriginal", false).toBool();
 	options.otherMp4 = settings->value("Save/Mp4/otherMp4", false).toBool();
+	options.height = qMax(0, settings->value("Save/Mp4/height", 480).toInt());
+	options.thumbnail = settings->value("Save/Mp4/thumbnail", true).toBool();
+	options.thumbnailWidth = qBound(64, settings->value("Save/Mp4/thumbnailWidth", 320).toInt(), 1920);
 	return options;
 }
 
@@ -179,6 +183,82 @@ static bool sameContent(const QString &first, const QString &second)
 	return true;
 }
 
+struct Probe
+{
+	QString codec, audio;
+	int width = 0, height = 0;
+	qint64 duration = 0; // microseconds
+	bool thumbnail = false;
+};
+static Probe probeFile(const QString &path)
+{
+	Probe probe;
+	const Output output = run("ffprobe", { "-v", "error", "-show_entries", "stream=codec_type,codec_name,width,height:stream_disposition=attached_pic:stream_side_data=rotation:format=duration", "-of", "json", path });
+	const QJsonObject json = QJsonDocument::fromJson(output.text.toUtf8()).object();
+	for (const auto &value : json["streams"].toArray()) {
+		const QJsonObject stream = value.toObject();
+		const QString type = stream["codec_type"].toString();
+		if (type == QLatin1String("audio") && probe.audio.isEmpty()) {
+			probe.audio = stream["codec_name"].toString();
+		} else if (type == QLatin1String("video") && stream["disposition"].toObject()["attached_pic"].toInt() == 1) {
+			probe.thumbnail = true;
+		} else if (type == QLatin1String("video") && probe.codec.isEmpty()) {
+			probe.codec = stream["codec_name"].toString();
+			probe.width = stream["width"].toInt();
+			probe.height = stream["height"].toInt();
+			for (const auto &side : stream["side_data_list"].toArray()) {
+				if (qAbs(side.toObject()["rotation"].toInt()) % 180 == 90) {
+					std::swap(probe.width, probe.height); // filmed with a phone
+				}
+			}
+		}
+	}
+	probe.duration = static_cast<qint64>(json["format"].toObject()["duration"].toString().toDouble() * 1000000);
+	return probe;
+}
+
+static bool isTooBig(const Probe &probe, const Mp4Converter::Options &options)
+{ return options.height > 0 && qMin(probe.width, probe.height) > options.height; }
+
+static const QHash<QString, QString> &codecNames()
+{
+	static const QHash<QString, QString> names { { "av1", "av1" }, { "h265", "hevc" }, { "h264", "h264" } };
+	return names;
+}
+
+// A picture of the video inside of its own file: at 25 % of the length, else after 5 seconds, else the first one.
+// The video itself is only copied. Returns the new file, or nothing.
+static QString withThumbnail(const QString &video, const QString &folder, qint64 duration, int width, const std::atomic<bool> *stop)
+{
+	const QString picture = folder + "/thumbnail.jpg", target = folder + "/with-thumbnail.mp4";
+	const double seconds = duration / 1000000.0;
+	QStringList places;
+	if (seconds > 0) {
+		places.append(QString::number(seconds * 0.25, 'f', 3));
+	}
+	if (seconds > 5 || seconds <= 0) {
+		places.append("5");
+	}
+	places.append("0");
+	for (const QString &place : qAsConst(places)) {
+		QFile::remove(picture);
+		const Output output = run("ffmpeg", { "-y", "-hide_banner", "-loglevel", "error", "-ss", place, "-i", video, "-map", "0:V:0", "-frames:v", "1", "-vf", QStringLiteral("scale='min(%1,iw)':-2,format=yuvj420p").arg(width), "-q:v", "3", picture }, nullptr, stop);
+		if (output.ok && QFileInfo(picture).size() > 100) {
+			break;
+		}
+	}
+	if (QFileInfo(picture).size() <= 100) {
+		return QString();
+	}
+	QFile::remove(target);
+	const Output output = run("ffmpeg", { "-y", "-hide_banner", "-loglevel", "error", "-i", video, "-i", picture, "-map", "0:V:0", "-map", "0:a?", "-map", "0:s?", "-map", "1:v:0", "-c", "copy", "-disposition:v:1", "attached_pic", "-map_metadata", "0", "-movflags", "+faststart", target }, nullptr, stop);
+	if (!output.ok || !probeFile(target).thumbnail) {
+		log(QStringLiteral("[MP4] No thumbnail for `%1`: %2").arg(video, output.error), Logger::Warning);
+		return QString();
+	}
+	return target;
+}
+
 // A name which no other file has
 static QString freeName(const QString &base)
 {
@@ -267,6 +347,18 @@ static bool writeList(const QString &path, const QList<QPair<QString, int>> &fra
 	return file.write(list.toUtf8()) > 0;
 }
 
+bool Mp4Converter::hasWork(const QString &path, const Options &options)
+{
+	if (!isMoving(path)) {
+		return false;
+	}
+	if (QFileInfo(path).suffix().toLower() != QLatin1String("mp4") || !animatedKind(path).isEmpty()) {
+		return true;
+	}
+	const Probe probe = probeFile(path);
+	return !probe.codec.isEmpty() && (isTooBig(probe, options) || (options.thumbnail && !probe.thumbnail) || (options.otherMp4 && probe.codec != codecNames().value(options.codec)));
+}
+
 Mp4Converter::Result Mp4Converter::convert(const Job &job, const Options &options, const std::function<void(int)> &progress, const std::atomic<bool> *stop)
 {
 	Result result;
@@ -285,23 +377,17 @@ Mp4Converter::Result Mp4Converter::convert(const Job &job, const Options &option
 	}
 
 	// What is inside
-	static const QHash<QString, QString> names { { "av1", "av1" }, { "h265", "hevc" }, { "h264", "h264" } };
-	QString codec, audio;
-	qint64 duration = 0;
-	if (video) {
-		const Output probe = run("ffprobe", { "-v", "error", "-show_entries", "stream=codec_type,codec_name:format=duration", "-of", "json", job.path });
-		const QJsonObject json = QJsonDocument::fromJson(probe.text.toUtf8()).object();
-		for (const auto &value : json["streams"].toArray()) {
-			const QJsonObject stream = value.toObject();
-			QString &name = stream["codec_type"].toString() == QLatin1String("audio") ? audio : codec;
-			if (name.isEmpty()) {
-				name = stream["codec_name"].toString();
-			}
-		}
-		duration = static_cast<qint64>(json["format"].toObject()["duration"].toString().toDouble() * 1000000);
+	Probe source;
+	if (!ugoira && kind != QLatin1String("webp")) {
+		source = probeFile(job.path);
 	}
-	const bool sameCodec = !codec.isEmpty() && codec == names.value(options.codec);
-	if (mp4 && (sameCodec || !options.otherMp4)) {
+	const QString codec = video ? source.codec : QString(), audio = video ? source.audio : QString();
+	qint64 duration = video ? source.duration : 0;
+	const bool sameCodec = !codec.isEmpty() && codec == codecNames().value(options.codec);
+	// The picture itself of a MP4 file can stay as it is, when only the thumbnail is missing
+	bool onlyThumbnail = mp4 && !codec.isEmpty() && !isTooBig(source, options) && (sameCodec || !options.otherMp4);
+	const bool wantsThumbnail = options.thumbnail && !source.thumbnail;
+	if (onlyThumbnail && !wantsThumbnail) {
 		return result; // nothing to do
 	}
 
@@ -332,6 +418,9 @@ Mp4Converter::Result Mp4Converter::convert(const Job &job, const Options &option
 			result.error = QStringLiteral("This ugoira is not complete");
 			return result;
 		}
+		const QSize size = QImageReader(temp.filePath(frames.first().first)).size();
+		source.width = size.width();
+		source.height = size.height();
 		input = QStringList { "-f", "concat", "-safe", "0", "-i", temp.filePath("list.txt") };
 	} else if (kind == QLatin1String("webp")) {
 		// FFmpeg can't read animated WebP files, Qt can
@@ -344,6 +433,8 @@ Mp4Converter::Result Mp4Converter::convert(const Job &job, const Options &option
 				result.error = QStringLiteral("Stopped");
 				return result;
 			}
+			source.width = image.width();
+			source.height = image.height();
 			frames.append({ name, reader.nextImageDelay() > 0 ? reader.nextImageDelay() : 100 });
 			duration += frames.last().second * 1000;
 		}
@@ -362,10 +453,16 @@ Mp4Converter::Result Mp4Converter::convert(const Job &job, const Options &option
 	}
 
 	if (duration == 0) {
-		duration = durationOf(job.path); // GIF
+		duration = source.duration; // GIF
 	}
+	result.before.type = ugoira ? QStringLiteral("ugoira") : (kind.isEmpty() ? info.suffix().toLower() : kind);
+	result.before.codec = codec;
+	result.before.width = source.width;
+	result.before.height = source.height;
+	result.before.size = info.size();
+	const bool resize = isTooBig(source, options);
 
-	const QString made = temp.filePath("out.mp4");
+	QString made = temp.filePath("out.mp4");
 	QStringList common { "-y", "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1" };
 	QStringList sound { "-an" };
 	if (!audio.isEmpty()) {
@@ -374,9 +471,10 @@ Mp4Converter::Result Mp4Converter::convert(const Job &job, const Options &option
 	}
 	// Even sizes are needed, and see-through parts become black
 	const QString even = "crop=trunc(iw/2)*2:trunc(ih/2)*2";
-	const QString filter = video ? even + ",format=yuv420p" : "format=gbrap,premultiply=inplace=1," + even + ",format=yuv420p";
+	const QString size = resize ? QStringLiteral("scale=w='if(gt(iw,ih),-2,%1)':h='if(gt(iw,ih),%1,-2)':flags=lanczos,").arg(options.height / 2 * 2) : QString();
+	const QString filter = (video ? QString() : QStringLiteral("format=gbrap,premultiply=inplace=1,")) + size + even + ",format=yuv420p";
 
-	QStringList attempts = sameCodec ? QStringList { "copy" } : QStringList();
+	QStringList attempts = sameCodec && !resize ? QStringList { "copy" } : QStringList();
 	const QStringList encoders = encodersFor(options.codec, options.graphicsCard);
 	attempts += encoders;
 	if (encoders.isEmpty()) {
@@ -391,9 +489,10 @@ Mp4Converter::Result Mp4Converter::convert(const Job &job, const Options &option
 			progress(percent);
 		}
 	};
-	for (const QString &encoder : qAsConst(attempts)) {
+	QString problem; // why the new file is not good enough
+	for (const QString &encoder : onlyThumbnail ? QStringList() : attempts) {
 		QStringList params = common + input;
-		params << "-map" << "0:v:0" << "-map" << "0:a:0?";
+		params << "-map" << "0:V:0" << "-map" << "0:a:0?";
 		if (encoder == QLatin1String("copy")) {
 			params << "-c:v" << "copy";
 		} else {
@@ -415,29 +514,52 @@ Mp4Converter::Result Mp4Converter::convert(const Job &job, const Options &option
 			return result;
 		}
 	}
-	if (result.encoder.isEmpty()) {
-		if (result.error.isEmpty()) {
-			result.error = QStringLiteral("FFmpeg could not convert this file");
+	if (!onlyThumbnail) {
+		const qint64 newSize = QFileInfo(made).size();
+		if (result.encoder.isEmpty()) {
+			problem = result.error.isEmpty() ? QStringLiteral("FFmpeg could not convert this file") : result.error;
+		} else if (!damaged.isEmpty()) {
+			problem = QStringLiteral("The MP4 file would not be complete (%1)").arg(damaged);
+		} else if (duration > 0 && durationOf(made) < duration - qMax<qint64>(1000000, duration / 20)) {
+			problem = QStringLiteral("The MP4 file would not be complete (%1 s became %2 s)").arg(duration / 1000000.0, 0, 'f', 1).arg(durationOf(made) / 1000000.0, 0, 'f', 1);
+		} else if (newSize >= info.size()) {
+			problem = QStringLiteral("The MP4 file would not be smaller (%1 instead of %2)").arg(formatFilesize(newSize), formatFilesize(info.size()));
 		}
+		result.error = problem;
+		if (!problem.isEmpty()) {
+			// A MP4 file which stays as it is can still get its thumbnail
+			if (!mp4 || !wantsThumbnail || !damaged.isEmpty()) {
+				return result;
+			}
+			onlyThumbnail = true;
+		}
+	}
+	if (stop != nullptr && stop->load()) {
+		result.error = QStringLiteral("Stopped");
 		return result;
 	}
 
-	if (damaged.isEmpty() && duration > 0) {
+	// The thumbnail
+	if (options.thumbnail) {
+		const QString withPicture = withThumbnail(onlyThumbnail ? job.path : made, temp.path(), duration, options.thumbnailWidth, stop);
+		if (!withPicture.isEmpty() && (onlyThumbnail || QFileInfo(withPicture).size() < info.size())) {
+			result.thumbnail = true;
+			made = withPicture;
+		}
+	}
+	if (onlyThumbnail) {
+		if (!result.thumbnail) {
+			result.error = problem.isEmpty() ? QStringLiteral("The thumbnail could not be added") : problem;
+			return result;
+		}
 		const qint64 newDuration = durationOf(made);
-		if (newDuration < duration - qMax<qint64>(1000000, duration / 20)) {
-			damaged = QStringLiteral("%1 s became %2 s").arg(duration / 1000000.0, 0, 'f', 1).arg(newDuration / 1000000.0, 0, 'f', 1);
+		if (QFileInfo(made).size() < info.size() * 9 / 10 || (duration > 0 && qAbs(newDuration - duration) > qMax<qint64>(1000000, duration / 20))) {
+			result.thumbnail = false;
+			result.error = QStringLiteral("The file with the thumbnail would not be complete");
+			return result;
 		}
 	}
 
-	if (!damaged.isEmpty()) {
-		result.error = QStringLiteral("The MP4 file would not be complete (%1)").arg(damaged);
-		return result;
-	}
-	const qint64 oldSize = info.size(), newSize = QFileInfo(made).size();
-	if (newSize >= oldSize) {
-		result.error = QStringLiteral("The MP4 file would not be smaller (%1 instead of %2)").arg(formatFilesize(newSize), formatFilesize(oldSize));
-		return result;
-	}
 	// Play it completely once: only a file without any error can take the place of the original
 	const Output check = run("ffmpeg", { "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-xerror", "-i", made, "-map", "0", "-f", "null", "-" }, nullptr, stop);
 	if (!check.ok || !damage(check.error).isEmpty()) {
@@ -448,7 +570,7 @@ Mp4Converter::Result Mp4Converter::convert(const Job &job, const Options &option
 	// The new file is complete next to the old one before anything is deleted, and it never takes the place of another file
 	const QString base = info.path() + "/" + info.completeBaseName();
 	const bool samePlace = QFileInfo(base + ".mp4") == info;
-	const bool keep = options.keepOriginal;
+	const bool keep = options.keepOriginal && !onlyThumbnail; // the video inside is the same
 	const QString target = samePlace ? base + ".mp4" : freeName(base);
 	const QString part = target + ".part";
 	QFile::remove(part);
@@ -473,8 +595,16 @@ Mp4Converter::Result Mp4Converter::convert(const Job &job, const Options &option
 	if (!samePlace && !keep) {
 		QFile::remove(job.path);
 	}
+	const Probe now = probeFile(target);
+	result.after.type = QStringLiteral("mp4");
+	result.after.codec = now.codec;
+	result.after.width = now.width;
+	result.after.height = now.height;
+	result.after.size = QFileInfo(target).size();
+	result.converted = !onlyThumbnail;
+	result.resized = !onlyThumbnail && resize;
 	result.ok = true;
-	result.error.clear();
+	result.error = onlyThumbnail ? problem : QString();
 	result.path = QDir::toNativeSeparators(target);
 	return result;
 }
@@ -593,7 +723,7 @@ void Mp4Converter::done(const Job &job, const Result &result)
 	} else if (!result.error.isEmpty()) {
 		log(QStringLiteral("[MP4] `%1` stays as it is: %2").arg(job.path, result.error), Logger::Error);
 	}
-	emit finished(job.path, result.path, result.error);
+	emit finished(job.path, result);
 	next();
 }
 

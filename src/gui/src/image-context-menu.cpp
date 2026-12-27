@@ -30,7 +30,7 @@ ImageContextMenu::ImageContextMenu(Profile *profile, DownloadQueue *downloadQueu
 		addAction(menuIcon69("saveAs"), Shortcuts::instance()->menuText(tr("Save as..."), "wall.saveAs"), this, [this]() { ImageActions::saveAs(m_profile, m_downloadQueue, m_image, parentWidget(), m_watcher); });
 		addFolders();
 	}
-	if (!m_files.isEmpty() && !m_files.first().endsWith(QLatin1String(".mp4"), Qt::CaseInsensitive) && Mp4Converter::isMoving(m_files.first())) {
+	if (!m_files.isEmpty() && Mp4Converter::isMoving(m_files.first())) {
 		const QString file = m_files.first();
 		const QString md5 = m_image->md5();
 		addAction(menuIcon69("play"), tr("Convert the file to MP4"), this, [file, md5]() { Mp4Converter::instance()->add({ file, md5, {}, nullptr }); });

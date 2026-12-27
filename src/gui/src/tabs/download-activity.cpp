@@ -179,7 +179,7 @@ DownloadActivity::DownloadActivity(Profile *profile, DownloadQueue *queue, QWidg
 	Mp4Converter *converter = Mp4Converter::instance();
 	connect(converter, &Mp4Converter::added, this, &DownloadActivity::updateSummary);
 	connect(converter, &Mp4Converter::progress, this, [this](const QString &path, int percent) { conversion(path, percent, QString(), QString()); });
-	connect(converter, &Mp4Converter::finished, this, [this](const QString &path, const QString &newPath, const QString &error) { conversion(path, -1, newPath, error); });
+	connect(converter, &Mp4Converter::finished, this, [this](const QString &path, const Mp4Converter::Result &result) { conversion(path, -1, result.ok ? result.path : QString(), result.ok ? QString() : result.error); });
 	connect(queue, &DownloadQueue::started, this, [this](ImageDownloader *downloader) {
 		for (auto it = m_entries.begin(); it != m_entries.end(); ++it) {
 			if (it->downloader == downloader && it->state == Waiting) {

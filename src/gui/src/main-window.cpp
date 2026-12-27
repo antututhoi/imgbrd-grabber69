@@ -1451,7 +1451,13 @@ void MainWindow::convertFolder()
 			return;
 		}
 		const bool keep = m_settings->value("Save/Mp4/keepOriginal", false).toBool();
-		const QString question = (files.count() == 1 ? tr("Convert 1 file to MP4?") : tr("Convert %1 files to MP4, also in the folders inside?").arg(files.count())) + "\n\n" + (keep ? tr("The original files stay there.") : tr("An original file is only deleted when its MP4 file is smaller and plays without an error. This can be changed in Options > Save > Format conversion."));
+		const auto options = Mp4Converter::Options::read(m_settings);
+		int already = 0;
+		for (const QString &file : files) {
+			already += file.endsWith(QLatin1String(".mp4"), Qt::CaseInsensitive) ? 1 : 0;
+		}
+		const QString sizes = (options.height > 0 ? "\n\n" + tr("Bigger videos become %1p.").arg(options.height) : QString()) + (already > 0 ? "\n\n" + tr("%1 of them are MP4 files already: they only get what is missing (size, thumbnail).").arg(already) : QString());
+		const QString question = (files.count() == 1 ? tr("Convert 1 file to MP4?") : tr("Convert %1 files to MP4, also in the folders inside?").arg(files.count())) + sizes + "\n\n" + (keep ? tr("The original files stay there.") : tr("An original file is only deleted when its MP4 file is smaller and plays without an error. This can be changed in Options > Save > Format conversion."));
 		if (QMessageBox::question(this, tr("Convert to MP4"), question, QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes) {
 			for (const QString &file : files) {
 				Mp4Converter::instance()->add({ file, QString(), {}, nullptr });
@@ -1461,13 +1467,14 @@ void MainWindow::convertFolder()
 	});
 	QApplication::setOverrideCursor(Qt::BusyCursor);
 	const bool keep = m_settings->value("Save/Mp4/keepOriginal", false).toBool();
-	watcher->setFuture(QtConcurrent::run([folder, keep]() {
+	const auto options = Mp4Converter::Options::read(m_settings);
+	watcher->setFuture(QtConcurrent::run([folder, keep, options]() {
 		QStringList files;
-		QDirIterator it(folder, { "*.gif", "*.webp", "*.png", "*.apng", "*.avif", "*.webm", "*.mkv", "*.avi", "*.mov", "*.m4v", "*.flv", "*.wmv", "*.mpg", "*.mpeg", "*.ts", "*.3gp", "*.ogv" }, QDir::Files, QDirIterator::Subdirectories);
+		QDirIterator it(folder, { "*.gif", "*.webp", "*.png", "*.apng", "*.avif", "*.webm", "*.mkv", "*.avi", "*.mov", "*.m4v", "*.flv", "*.wmv", "*.mpg", "*.mpeg", "*.ts", "*.3gp", "*.ogv", "*.mp4" }, QDir::Files, QDirIterator::Subdirectories);
 		while (it.hasNext()) {
 			const QString file = it.next();
-			const bool converted = keep && QFile::exists(it.fileInfo().path() + "/" + it.fileInfo().completeBaseName() + ".mp4"); // the last time
-			if (!converted && Mp4Converter::isMoving(file)) {
+			const bool converted = keep && it.fileInfo().suffix().toLower() != QLatin1String("mp4") && QFile::exists(it.fileInfo().path() + "/" + it.fileInfo().completeBaseName() + ".mp4"); // the last time
+			if (!converted && Mp4Converter::hasWork(file, options)) {
 				files.append(QDir::toNativeSeparators(file));
 			}
 		}

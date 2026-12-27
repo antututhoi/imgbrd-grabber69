@@ -32,6 +32,9 @@ class Mp4Converter : public QObject
 			int quality = 1; // 0 = best, 1 = good, 2 = small
 			bool keepOriginal = false;
 			bool otherMp4 = false; // also MP4 files with another codec
+			int height = 480; // videos are made smaller to this (their short side), never bigger; 0 = no
+			bool thumbnail = true; // a picture of the video inside of the file, for file managers
+			int thumbnailWidth = 320;
 			static Options read(const QSettings *settings);
 		};
 		struct Job
@@ -40,16 +43,25 @@ class Mp4Converter : public QObject
 			QList<QPair<QString, int>> frames; // only for ugoira: name and time (ms) of every picture
 			std::function<void(const QString &path)> after; // with the new file
 		};
+		struct FileInfo
+		{
+			QString type, codec; // "webm", "vp9"
+			int width = 0, height = 0;
+			qint64 size = 0;
+		};
 		struct Result
 		{
 			bool ok = false; // there is a new file
 			QString path; // the new file, or the original
 			QString error, encoder;
+			FileInfo before, after;
+			bool converted = false, resized = false, thumbnail = false; // what was done
 		};
 
 		static Mp4Converter *instance();
 		static bool isEnabled(const QSettings *settings);
 		static bool isMoving(const QString &path); // a video or an animated picture
+		static bool hasWork(const QString &path, const Options &options); // asks ffprobe for MP4 files, which can take a moment
 
 		// Does it now and waits
 		static Result convert(const Job &job, const Options &options, const std::function<void(int percent)> &progress = nullptr, const std::atomic<bool> *stop = nullptr);
@@ -65,7 +77,7 @@ class Mp4Converter : public QObject
 	signals:
 		void added(const QString &path);
 		void progress(const QString &path, int percent);
-		void finished(const QString &path, const QString &newPath, const QString &error); // no error: newPath is the new file
+		void finished(const QString &path, const Mp4Converter::Result &result);
 
 	private:
 		explicit Mp4Converter(QObject *parent = nullptr);

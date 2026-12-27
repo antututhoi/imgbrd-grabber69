@@ -45,6 +45,8 @@ TEST_CASE("Mp4Converter")
 		return;
 	}
 	Mp4Converter::Options options;
+	options.height = 0;
+	options.thumbnail = false;
 
 	SECTION("GIF")
 	{
@@ -190,6 +192,75 @@ TEST_CASE("Mp4Converter")
 		const auto result = Mp4Converter::convert({ dir + "/s.gif", "", {}, nullptr }, options);
 		REQUIRE(result.error == QString());
 		REQUIRE(result.ok);
+	}
+
+	SECTION("Smaller videos with a thumbnail")
+	{
+		options.height = 480;
+		options.thumbnail = true;
+		REQUIRE(ffmpeg({ "testsrc2=s=1280x720:r=10:d=4", "-f", "lavfi", "-i", "sine=d=4", "-c:v", "libvpx-vp9", "-lossless", "1", "-c:a", "libopus", dir + "/big.webm" }));
+		const auto result = Mp4Converter::convert({ dir + "/big.webm", "", {}, nullptr }, options);
+		REQUIRE(result.error == QString());
+		REQUIRE(result.ok);
+		REQUIRE(result.converted);
+		REQUIRE(result.resized);
+		REQUIRE(result.thumbnail);
+		REQUIRE(result.before.type == "webm");
+		REQUIRE(result.before.codec == "vp9");
+		REQUIRE(result.before.height == 720);
+		REQUIRE(result.after.width == 854);
+		REQUIRE(result.after.height == 480);
+		REQUIRE(result.after.codec == "av1");
+		REQUIRE(result.after.size == QFileInfo(result.path).size());
+		REQUIRE(probe(result.path, "stream_disposition=attached_pic") == "0\n0\n1");
+		REQUIRE(probe(result.path, "stream=codec_name") == "av1\naac\nmjpeg");
+
+		// Nothing is left to do the second time
+		REQUIRE(!Mp4Converter::hasWork(result.path, options));
+		REQUIRE(!Mp4Converter::convert({ result.path, "", {}, nullptr }, options).ok);
+	}
+
+	SECTION("Standing videos")
+	{
+		options.height = 480;
+		options.codec = "h264";
+		REQUIRE(ffmpeg({ "testsrc2=s=720x1280:r=10:d=2", "-c:v", "libvpx-vp9", "-lossless", "1", dir + "/tall.webm" }));
+		const auto result = Mp4Converter::convert({ dir + "/tall.webm", "", {}, nullptr }, options);
+		REQUIRE(result.error == QString());
+		REQUIRE(result.after.width == 480);
+		REQUIRE(result.after.height == 854);
+	}
+
+	SECTION("MP4 files")
+	{
+		options.height = 480;
+		options.thumbnail = true;
+		REQUIRE(ffmpeg({ "testsrc2=s=640x360:r=10:d=3", "-c:v", "libx264", dir + "/small.mp4" }));
+		REQUIRE(Mp4Converter::hasWork(dir + "/small.mp4", options));
+		const auto small = Mp4Converter::convert({ dir + "/small.mp4", "", {}, nullptr }, options);
+		REQUIRE(small.ok);
+		REQUIRE(!small.converted);
+		REQUIRE(!small.resized);
+		REQUIRE(small.thumbnail);
+		REQUIRE(small.after.codec == "h264");
+		REQUIRE(small.after.height == 360);
+
+		REQUIRE(ffmpeg({ "testsrc2=s=1920x1080:r=10:d=2", "-c:v", "libx264", "-crf", "5", dir + "/large.mp4" }));
+		const auto large = Mp4Converter::convert({ dir + "/large.mp4", "", {}, nullptr }, options);
+		REQUIRE(large.ok);
+		REQUIRE(large.resized);
+		REQUIRE(large.thumbnail);
+		REQUIRE(large.after.height == 480);
+		REQUIRE(QDir(dir).entryList({ "large*" }).count() == 1);
+
+		// Not smaller: the video stays as it is, but gets its thumbnail
+		REQUIRE(ffmpeg({ "color=red:s=1920x1080:r=1:d=2", "-c:v", "libx264", "-crf", "51", dir + "/plain.mp4" }));
+		options.quality = 0;
+		options.height = 1000;
+		const auto plain = Mp4Converter::convert({ dir + "/plain.mp4", "", {}, nullptr }, options);
+		REQUIRE(plain.ok);
+		REQUIRE(plain.thumbnail);
+		REQUIRE((plain.converted || plain.after.height == 1080));
 	}
 
 	SECTION("Broken file")

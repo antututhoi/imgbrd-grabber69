@@ -10,6 +10,7 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QSettings>
+#include <QSpinBox>
 #include <QtConcurrent>
 #include "external/ffmpeg.h"
 #include "external/mp4-converter.h"
@@ -58,6 +59,18 @@ Mp4Group::Mp4Group(QSettings *settings, QWidget *parent)
 	m_codec->setCurrentIndex(qMax(0, m_codec->findData(options.codec)));
 	layout->addRow(tr("Codec"), m_codec);
 
+	m_height = new QComboBox(this);
+	for (int height : { 240, 360, 480, 720, 1080 }) {
+		m_height->addItem(tr("%1p").arg(height), height);
+	}
+	m_height->addItem(tr("Keep the original size"), 0);
+	if (m_height->findData(options.height) < 0) {
+		m_height->insertItem(0, tr("%1p").arg(options.height), options.height);
+	}
+	m_height->setCurrentIndex(m_height->findData(options.height));
+	m_height->setToolTip(tr("Bigger videos are made smaller, also MP4 files. Smaller ones stay as they are.\nThe number is the short side, so standing videos keep their quality too."));
+	layout->addRow(tr("Size"), m_height);
+
 	m_quality = new QComboBox(this);
 	m_quality->addItems({ tr("Best"), tr("Good"), tr("Small files") });
 	m_quality->setCurrentIndex(options.quality);
@@ -75,6 +88,22 @@ Mp4Group::Mp4Group(QSettings *settings, QWidget *parent)
 	m_other->setToolTip(tr("They are made again with the codec above: smaller, but a bit of quality is lost."));
 	m_other->setChecked(options.otherMp4);
 	layout->addRow(m_other);
+
+	auto *thumbnail = new QHBoxLayout;
+	m_thumbnail = new QCheckBox(tr("Put a thumbnail in the file, wide"), this);
+	m_thumbnail->setToolTip(tr("Taken at 25 % of the video. File managers show it at once, also on a network drive."));
+	m_thumbnail->setChecked(options.thumbnail);
+	m_thumbnailWidth = new QSpinBox(this);
+	m_thumbnailWidth->setRange(64, 1920);
+	m_thumbnailWidth->setSingleStep(16);
+	m_thumbnailWidth->setSuffix(tr(" px"));
+	m_thumbnailWidth->setValue(options.thumbnailWidth);
+	m_thumbnailWidth->setEnabled(options.thumbnail);
+	connect(m_thumbnail, &QCheckBox::toggled, m_thumbnailWidth, &QWidget::setEnabled);
+	thumbnail->addWidget(m_thumbnail);
+	thumbnail->addWidget(m_thumbnailWidth);
+	thumbnail->addStretch(1);
+	layout->addRow(thumbnail);
 
 	auto *info = new QLabel(tr("Works in the background, see the Downloads page. An MP4 file is only kept when it is smaller than the original and plays without an error. Only then the original is deleted.\nFiles you already have: Tools > Convert a folder to MP4."), this);
 	info->setObjectName("panelInfo");
@@ -125,6 +154,9 @@ void Mp4Group::save()
 	FFmpeg::setLocation(m_ffmpeg->text());
 	m_settings->setValue("Save/Mp4/enabled", m_enabled->isChecked());
 	m_settings->setValue("Save/Mp4/codec", m_codec->currentData().toString());
+	m_settings->setValue("Save/Mp4/height", m_height->currentData().toInt());
+	m_settings->setValue("Save/Mp4/thumbnail", m_thumbnail->isChecked());
+	m_settings->setValue("Save/Mp4/thumbnailWidth", m_thumbnailWidth->value());
 	m_settings->setValue("Save/Mp4/quality", m_quality->currentIndex());
 	m_settings->setValue("Save/Mp4/graphicsCard", m_maker->currentIndex() == 1);
 	m_settings->setValue("Save/Mp4/keepOriginal", m_keep->isChecked());
