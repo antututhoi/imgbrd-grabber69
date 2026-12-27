@@ -1,4 +1,5 @@
 #include "utils/readable-color.h"
+#include "settings/backup-dialog.h"
 #include "settings/options-window.h"
 #include "settings/extras-page.h"
 #include "settings/mp4-group.h"
@@ -1190,6 +1191,13 @@ void OptionsWindow::backupGenerate()
 {
 	QSettings *settings = m_profile->getSettings();
 
+	BackupDialog dialog(false, backupParts(), settings->value("Extras/backupParts", backupParts()).toStringList(), this);
+	if (dialog.exec() != QDialog::Accepted) {
+		return;
+	}
+	const QStringList parts = dialog.parts();
+	settings->setValue("Extras/backupParts", parts);
+
 	const QString lastDir = settings->value("lastDirBackup", "").toString();
 	const QString filename = "backup-" + QDateTime::currentDateTime().toString("yyyy.MM.dd-hh.mm.ss") + ".zip";
 	const QString pathName = QDir::toNativeSeparators((!lastDir.isEmpty() ? lastDir : QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)) + "/" + filename);
@@ -1201,8 +1209,8 @@ void OptionsWindow::backupGenerate()
 
 	settings->setValue("lastDirBackup", QDir::toNativeSeparators(path).section(QDir::separator(), 0, -2));
 	emit backupStarting();
-	if (saveBackup(m_profile, path)) {
-		QMessageBox::information(this, QObject::tr("Success"), tr("Backup saved.\n\nIt holds everything: settings, layout, shortcuts, tabs, sources with their logins, favorites, liked pictures, blacklist, monitors, downloads list, search history and themes. Pictures on your disk are not in it.\n\nKeep this file for yourself: the logins of your sites are inside."));
+	if (saveBackup(m_profile, path, parts)) {
+		QMessageBox::information(this, QObject::tr("Success"), tr("Backup saved.") + (parts.contains("logins") ? "\n\n" + tr("Keep this file for yourself: the logins of your sites are inside.") : QString()));
 	} else {
 		error(this, tr("Error saving backup file."));
 	}
@@ -1218,15 +1226,20 @@ void OptionsWindow::backupRestore()
 		return;
 	}
 
-	const QString question = tr("Grabber will close, take everything from this backup (settings, sources, tabs, layout, shortcuts, favorites, liked pictures, monitors...) and start again.\n\nWhat you have now is first saved in \"%1\". Pictures on your disk are not touched.\n\nContinue?");
-	if (QMessageBox::question(this, tr("Restore a backup"), question.arg(restoreSafetyFile()), QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) {
+	const QStringList available = backupPartsOf(path);
+	if (available.isEmpty()) {
+		error(this, tr("This file is not a Grabber backup."));
+		return;
+	}
+	BackupDialog dialog(true, available, available, this);
+	if (dialog.exec() != QDialog::Accepted) {
 		return;
 	}
 
 	settings->setValue("lastDirBackup", QDir::toNativeSeparators(path).section(QDir::separator(), 0, -2));
 	emit backupStarting(); // for the safety copy
 	QString message;
-	if (prepareRestore(m_profile, path, &message)) {
+	if (prepareRestore(m_profile, path, &message, dialog.parts())) {
 		reject();
 		emit restartNeeded();
 	} else {

@@ -327,6 +327,54 @@ TEST_CASE("Backup")
 		REQUIRE(read(newDir.path() + "/sites/My source/model.js") == "my code");
 	}
 
+	SECTION("Only some parts")
+	{
+		QTemporaryDir oldDir, newDir;
+		auto write = [](const QString &path, const QByteArray &content) {
+			QDir().mkpath(QFileInfo(path).absolutePath());
+			QFile file(path);
+			REQUIRE(file.open(QFile::WriteOnly));
+			file.write(content);
+		};
+		auto read = [](const QString &path) {
+			QFile file(path);
+			return file.open(QFile::ReadOnly) ? file.readAll() : QByteArray("(missing)");
+		};
+		const QString site = "/sites/Danbooru/mine.com/settings.ini";
+		write(oldDir.path() + "/settings.ini", "[General]\nlimit=40\nstate69=layout\n[Shortcuts69]\nsearch=F5\n");
+		write(oldDir.path() + "/tabs.json", "old tabs");
+		write(oldDir.path() + "/history.json", "old history");
+		write(oldDir.path() + "/sites/Danbooru/model.js", "code");
+		write(oldDir.path() + site, "[General]\nssl=true\n[auth]\npseudo=gor\n");
+		write(newDir.path() + "/sites/Danbooru/model.js", "code");
+		write(newDir.path() + "/settings.ini", "[General]\nlimit=10\nstate69=mine\n[Shortcuts69]\nsearch=F1\n");
+		write(newDir.path() + "/tabs.json", "new tabs");
+		write(newDir.path() + site, "[General]\nssl=false\n[auth]\npseudo=other\n");
+		QStringList parts;
+		{
+			Profile old(oldDir.path());
+			REQUIRE(saveBackup(&old, zipFile, { "options", "shortcuts", "tabs", "sites" }));
+			parts = backupPartsOf(zipFile);
+			REQUIRE(parts == QStringList({ "options", "shortcuts", "tabs", "sites" }));
+			REQUIRE(unzipFile(zipFile, zipDir + "/look"));
+			REQUIRE(!QFile::exists(zipDir + "/look/history.json"));
+			REQUIRE(!read(zipDir + "/look" + site).contains("gor"));
+			REQUIRE(!read(zipDir + "/look/settings.ini").contains("layout"));
+
+			Profile fresh(newDir.path());
+			REQUIRE(prepareRestore(&fresh, zipFile, nullptr, { "shortcuts", "sites" }));
+		}
+		REQUIRE(applyPendingRestore(newDir.path()));
+		QSettings settings(newDir.path() + "/settings.ini", QSettings::IniFormat);
+		REQUIRE(settings.value("limit").toInt() == 10);
+		REQUIRE(settings.value("state69").toString() == "mine");
+		REQUIRE(settings.value("Shortcuts69/search").toString() == "F5");
+		REQUIRE(read(newDir.path() + "/tabs.json") == "new tabs");
+		QSettings siteSettings(newDir.path() + site, QSettings::IniFormat);
+		REQUIRE(siteSettings.value("ssl").toString() == "true");
+		REQUIRE(siteSettings.value("auth/pseudo").toString() == "other");
+	}
+
 	SECTION("Files in folders and special characters")
 	{
 		QTemporaryDir dir;

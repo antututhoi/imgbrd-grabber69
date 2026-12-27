@@ -237,3 +237,4 @@ QProgressBar#downloadsTotal::chunk { background-color: @accent@; border-radius: 
 QTreeView#downloadDetails { background-color: @surf@; border: none; border-radius: 12px; }
 QTreeView#downloadDetails::item, QTreeView#downloadDetails::item:hover, QTreeView#downloadDetails::item:selected { background: transparent; border: none; min-height: 26px; }
 QPushButton#folderButton::menu-indicator { image: none; width: 0; }
+QWidget#folderHeader[window="true"] { background-color: @surf2@; }
