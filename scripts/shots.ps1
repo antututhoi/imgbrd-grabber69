@@ -78,12 +78,19 @@ $main = [W]::Find("Grabber")
 [void][W]::MoveWindow($main, 0, 0, 1024, 728, $true); Start-Sleep -Seconds 2
 [void][W]::SetForegroundWindow($main); Start-Sleep -Milliseconds 500
 Shot "a-main" $null
-Key "{HOME}"; Key "s" 9000; Key "%4" 1500; Shot "b-converting" $null; Start-Sleep -Seconds 40; Shot "c-converted" $null; Files "C:/69test"
-Key "%1" 1500; Key "{HOME}" 500; Key "{ENTER}" 16000; Shot "d-play" $null; Key "{ESC}" 900
+Key "{HOME}"; Key "s" 9000; Shot "b-converting" $null; Start-Sleep -Seconds 40; Shot "c-converted" $null; Files "C:/69test"
+Get-ChildItem "C:/69test" -Recurse -Include *.mp4 | ForEach-Object { "MP4 $($_.FullName) $($_.Length): " + ((& "C:/my tools/ffmpeg/bin/ffprobe.exe" -v error -show_entries "stream=codec_name,width,height:stream_disposition=attached_pic" -of csv=p=0 $_.FullName) -join " / ") }
+Key "{HOME}" 500; Key "{ENTER}" 16000; Shot "d-play" $null; Key "{ESC}" 900
+Key "%4" 1500; Shot "e-downloads" $null; Key "%1" 1000
 Write-Output "=== options"
 Key "^p" 4000; $opt = [W]::Find("Options"); [void][W]::MoveWindow($opt, 10, 5, 1000, 720, $true); Start-Sleep -Seconds 1
-Key "{DOWN}"; Key "{DOWN}"; Key "{RIGHT}"; Key "{DOWN 8}" 1500; Shot "e-format" $null
-Key "{ESC}" 900
+Key "b" 200; Key "a" 1000; Key "{TAB}" 300; Key " " 2500; Shot "f-backup" $null
+Key "{ESC}" 900; Key "{ESC}" 900
+Write-Output "=== close and start again"
+$main = [W]::Find("Grabber"); [void][W]::SetForegroundWindow($main); Key "{F9}" 1000; Shot "g-nolog" $null
+[void]$p.CloseMainWindow(); Start-Sleep -Seconds 6; Write-Output "closed: $($p.HasExited) $($p.ExitCode) | $([W]::Titles())"
+$p = Start-Process -FilePath run/Grabber.exe -WorkingDirectory run -PassThru; Start-Sleep -Seconds 20
+$main = [W]::Find("Grabber"); [void][W]::SetForegroundWindow($main); Start-Sleep -Seconds 1; Shot "h-again" $null
 Get-ChildItem run/logs, run/main.log -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { "LOG $($_.FullName)"; Get-Content $_.FullName | Select-String "Error|Warning|Video|multimedia|ffmpeg|audio" | Select-Object -Last 70 | ForEach-Object { $l = $_.ToString(); $l.Substring(0, [Math]::Min(300, $l.Length)) } }
 Get-CimInstance Win32_SoundDevice | ForEach-Object { "SOUND $($_.Name)" }
 Get-CimInstance Win32_VideoController | ForEach-Object { "GPU $($_.Name)" }
